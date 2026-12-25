@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#6B9080">
+<title>生活儀表板</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<style>
+body{background:#F6F4EF;color:#2F3B35;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+.card{background:#fff;border-radius:18px;padding:16px;border:1px solid #6b908033}
+.b{background:#6B9080;color:#fff;border-radius:12px;padding:8px 14px;font-weight:700}
+.g{border:1px solid #6b908066;border-radius:12px;padding:6px 10px;background:#fff}
+.on{background:#6B9080;color:#fff}
+input,select{border:1px solid #6b908055;border-radius:10px;padding:8px;width:100%;background:#fff}
+input[type=checkbox]{width:auto}
+dialog{border:0;border-radius:18px;padding:20px;width:min(92vw,420px)}
+.stub{border-left:2px dashed #6b908066}
+</style>
+</head>
+<body>
+<div class="max-w-6xl mx-auto px-4 pb-28" style="padding-top:calc(12px + env(safe-area-inset-top))">
+ <header class="flex justify-between items-center gap-2 mb-3">
+  <h1 class="font-bold text-lg">生活儀表板</h1>
+  <span id="sync" class="text-xs card !py-1 !px-3"></span>
+  <button id="openSet" class="g text-sm">設定</button>
+ </header>
+ <div id="login" class="card text-center"><p class="mb-3">登入後，手機和電腦共用同一份資料。</p><button id="loginBtn" class="b">用 Google 登入</button><p id="err" class="text-sm text-red-700 mt-2"></p></div>
+ <main id="app" hidden></main>
+</div>
+<nav class="fixed bottom-0 inset-x-0 bg-white border-t grid grid-cols-4" style="padding-bottom:env(safe-area-inset-bottom)">
+ <button data-tab="today" class="py-3">今日</button><button data-tab="ledger" class="py-3">帳本</button><button data-tab="vault" class="py-3">金庫</button><button data-tab="growth" class="py-3">進度</button>
+</nav>
+<button id="add" class="b fixed right-4 bottom-20 !rounded-full w-14 h-14 text-2xl" aria-label="記一筆" hidden>＋</button>
+<dialog id="dlg"></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
