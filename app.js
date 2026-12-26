@@ -59,6 +59,14 @@ function debt(){
   const k=ymd(monday()),t=weekSum(monday()),[tc,ts]=target(k),[c,f]=balance(k);
   return {c:c-Math.max(0,t.c-tc),s:f-Math.max(0,t.s-ts)};
 }
+// 本週還需＝目標－可抵的預修－本週已完成
+function weekNeed(){
+  const k=ymd(monday()),t=weekSum(monday()),goal=target(k),bal=balance(k);
+  return [['課程',t.c,'堂'],['自學',t.s,'分']].map(([name,done,u],i)=>{
+    const credit=Math.max(0,-bal[i]),used=Math.min(credit,goal[i]),need=Math.max(0,goal[i]-used-done);
+    return `<div class="flex justify-between"><span>${name}還需 <b class="text-lg">${need}</b> ${u}</span><small>目標 ${goal[i]}${used?`－預修 ${used}`:''}－已上 ${done}</small></div>`;
+  }).join('');
+}
 function editDebt(){
   const d=debt(),up=v=>Math.max(0,v);
   dialog(`<b>待補與預修</b><p class="text-sm">填「現在」的數字。本週還沒做完的部分，週末結束後會自動加進待補，這裡不用先算。</p>${field('dc','待補課程堂數',up(d.c))}${field('ds','待補自學分數',up(d.s))}${field('pc','預修課程堂數',up(-d.c))}${field('ps','預修自學分數',up(-d.s))}`,f=>{
@@ -124,7 +132,7 @@ function render(){
    <button id="cool" class="g w-full mt-2 ${w.cool===ymd()?'on':''}">${w.cool===ymd()?'已記下隔日娛樂冷卻券（點一下取消）':'晚睡了，記一張隔日娛樂冷卻券'}</button>
   </section>
   <section class="card"><h2 class="font-bold">FUNDAY ${lit(t)?'💡 本週亮燈':''}</h2>
-   <p class="text-sm my-2">本週課程 ${t.c}/${S.wCourse} 堂，自學 ${t.s}/${S.wSelf} 分<br>連續 ${streak()} 週。<br><small>${[['課程',debt().c,'堂'],['自學',debt().s,'分']].map(([n,v,u])=>v>0?`${n}待補 ${v} ${u}`:v<0?`${n}預修 ${-v} ${u}`:`${n}無待補`).join('・')}</small> <button id="debtBtn" class="g text-xs">調整</button><br>累積課程 ${num(S.courseInit)+all.c}，自學 ${num(S.selfInit)+all.s}</p>
+   <div class="rounded-lg p-2 my-2 text-sm" style="background:#F1ECE4">${weekNeed()}</div><p class="text-sm my-2">連續 ${streak()} 週。<br><small>${[['課程',debt().c,'堂'],['自學',debt().s,'分']].map(([n,v,u])=>v>0?`${n}待補 ${v} ${u}`:v<0?`${n}預修 ${-v} ${u}`:`${n}無待補`).join('・')}</small> <button id="debtBtn" class="g text-xs">調整</button><br>累積課程 ${num(S.courseInit)+all.c}，自學 ${num(S.selfInit)+all.s}</p>
    <div class="grid grid-cols-5 gap-1 text-sm">${['課程','朗讀','驗收','會話','寫作'].map(x=>`<button class="g" data-eng="${x}">${x}+1</button>`).join('')}</div>
    ${[...eng].sort((a,b)=>b.ts-a.ts).slice(0,6).map(r=>`<div class="flex justify-between text-sm py-1 border-t mt-1"><span>${esc(r.date)} ${esc(r.tag)}</span><button data-undo="${esc(r.id)}">刪除</button></div>`).join('')}
   </section></div>`;
