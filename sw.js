@@ -1,5 +1,5 @@
-const V='life-v1',F='https://www.gstatic.com/firebasejs/11.6.1/firebase-';
-const LOCAL=['./','index.html','app.js','firebase-config.js','manifest.webmanifest','icon-192.png','icon-512.png'];
+const V='life-v2',F='https://www.gstatic.com/firebasejs/11.6.1/firebase-';
+const LOCAL=['./','index.html','app.js','vault.js','firebase-config.js','manifest.webmanifest','icon-192.png','icon-512.png'];
 const CDN=['app','auth','firestore'].map(n=>F+n+'.js');
 const TW='https://cdn.tailwindcss.com/3.4.17';
 self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(async c=>{
