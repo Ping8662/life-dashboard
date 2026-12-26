@@ -58,6 +58,17 @@ function habit(id,day,value){
   logs[key]=w; set('habit_logs',key,w); render();
 }
 
+// 打卡月曆：最近 5 週，完成項目越多顏色越深
+function heatmap(){
+  const start=monday();start.setDate(start.getDate()-28);
+  const color=['#EFEBE2','#DFE8E0','#CFDDD1','#A9C2AE','#7F9F89'];
+  const cells=Array.from({length:35},(_,i)=>{
+    const d=new Date(start);d.setDate(d.getDate()+i);const w=wk(ymd(monday(d))),x=i%7;
+    const done=HABITS.filter(([id])=>id==='water'?w.water?.[x]>=2000:w[id]?.[x]).length;
+    return `<div class="rounded-md text-center text-xs py-2" title="完成 ${done} 項" style="background:${color[done]}">${d.getDate()}</div>`;
+  }).join('');
+  return `<div class="card max-w-md"><h2 class="mb-2">打卡月曆</h2><div class="grid grid-cols-7 gap-1">${[...'一二三四五六日'].map(d=>`<small class="text-center">${d}</small>`).join('')}${cells}</div><small>顏色越深，當天完成越多</small></div><p class="text-sm mt-3">資產圖表與備份還原會在第 4 階段加入。</p>`;
+}
 function render(){
   if(!path)return;
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
@@ -65,17 +76,18 @@ function render(){
   const app=$('#app');
   if(tab==='ledger'){ledger.render(app);return}
   if(tab==='vault'){vault.render(app);return}
-  if(tab!=='today'){app.innerHTML=`<div class="card">圖表與備份還原會在第 4 階段加入。</div>`;return}
+  if(tab!=='today'){app.innerHTML=heatmap();return}
   const w=wk(),today=(new Date().getDay()+6)%7,left=budgetLeft(),t=weekSum(monday()),all=sums(eng);
   const todo=HABITS.filter(([id,,n])=>count(w,id)<n&&!(id==='water'?w.water?.[today]>=2000:w[id]?.[today])).map(h=>h[1]);
   const ml=num(w.water?.[today]);
   app.innerHTML=`${ledger.needWizard()?'<p class="card mb-3 text-sm">本月還沒分配薪水，到「帳本」按發薪精靈。</p>':''}
-  <div class="card grid grid-cols-2 !p-0 mb-3"><div class="p-4"><small>本月生活預算剩餘</small><div class="text-2xl font-bold ${left<0?'text-red-700':''}">${money(left)}</div></div><div class="p-4 stub"><small>追星小金庫</small><div class="text-2xl font-bold">${money(fanTotal())}</div></div></div>
+  <h2 class="mb-2">${new Date().toLocaleDateString('zh-TW',{month:'long',day:'numeric',weekday:'short'})}</h2>
+  <div class="card ticket grid grid-cols-2 !p-0 mb-3"><div class="p-4"><small>本月生活預算剩餘</small><div class="text-2xl font-bold ${left<0?'text-red-700':''}">${money(left)}</div></div><div class="p-4 stub"><small>追星小金庫</small><div class="text-2xl font-bold">${money(fanTotal())}</div></div></div>
   ${new Date().getHours()>=20&&todo.length?`<p class="card mb-3 text-sm">今天還沒做：${todo.join('、')}</p>`:''}
   <div class="grid lg:grid-cols-2 gap-3 items-start">
   <section class="card"><h2 class="font-bold">本週習慣</h2>
    <div class="flex gap-2 my-2 items-center text-sm"><span class="grow">今天喝水 ${ml}cc</span>${[250,500,-250].map(v=>`<button class="g" data-ml="${v}">${v>0?'+':''}${v}</button>`).join('')}</div>
-   ${HABITS.map(([id,name,n,a])=>`<div class="py-2 border-t"><div class="flex justify-between text-sm"><span>${name}</span><span>${count(w,id)}/${n}　${w.paid?.[id]?'已領':'達標'} $${a}</span></div><div class="grid grid-cols-7 gap-1 mt-1">${[...'一二三四五六日'].map((d,i)=>`<button class="g !px-0 ${(id==='water'?w.water?.[i]>=2000:w[id]?.[i])?'on':''}" data-h="${id}" data-i="${i}" ${i>today?'disabled style="opacity:.35"':''}>${d}</button>`).join('')}</div></div>`).join('')}
+   <div class="grid grid-cols-2 gap-2">${HABITS.map(([id,name,n,a])=>`<div class="g !p-2 ${(id==='water'?w.water?.[today]>=2000:w[id]?.[today])?'on':''}"><div class="text-sm font-bold">${name}</div><small>${count(w,id)}/${n}　${w.paid?.[id]?'已領':'達標'} $${a}</small><div class="grid grid-cols-7 gap-px mt-1">${[...'一二三四五六日'].map((d,i)=>`<button class="rounded text-xs py-1 ${(id==='water'?w.water?.[i]>=2000:w[id]?.[i])?'bg-[#7F9F89]':'bg-white'}" data-h="${id}" data-i="${i}" ${i>today?'disabled style="opacity:.35"':''}>${d}</button>`).join('')}</div></div>`).join('')}</div>
    <button id="cool" class="g w-full mt-2 ${w.cool===ymd()?'on':''}">${w.cool===ymd()?'已記下隔日娛樂冷卻券（點一下取消）':'晚睡了，記一張隔日娛樂冷卻券'}</button>
   </section>
   <section class="card"><h2 class="font-bold">FUNDAY ${lit(t)?'💡 本週亮燈':''}</h2>
