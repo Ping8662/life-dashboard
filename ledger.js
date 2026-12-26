@@ -46,7 +46,7 @@ export function form(kind,old){
 }
 function wizard(){
   const m=month(),p=C.S().pay?.[m]||{...C.plan(),class:classLeft()?C.plan().class:0};
-  C.dialog(`<b>${m} 發薪分配</b>${inp('salary','薪水',p.salary)}${inp('dca','定期定額保留',p.dca)}${inp('low','低接保留',p.low)}${inp('class','英文課',p.class)}${inp('fan','追星底薪',p.fan)}<p class="text-sm">剩下的就是本月生活預算。同一個月重新儲存會覆蓋，不會重複累加。</p>`,f=>{
+  C.dialog(`<b>${m} 發薪分配</b>${inp('salary','薪水',p.salary)}${inp('dca','定期定額保留',p.dca)}${inp('low','低接保留',p.low)}${inp('class','英文課',p.class)}${inp('fan','追星底薪',p.fan)}<p class="text-sm">生活預算以帳本的項目預算合計為準。同一個月重新儲存會覆蓋，不會重複累加。</p>`,f=>{
     const x=Object.fromEntries(Object.entries(f).map(([k,v])=>[k,n(v)]));
     if(x.salary<x.dca+x.low+x.class+x.fan)return alert('分配超過薪水');
     save({pay:{...C.S().pay,[m]:x}});
@@ -70,13 +70,13 @@ export function render(el){
   const m=month(),e=C.esc,$=C.money,now=C.exp().filter(x=>x.date.startsWith(m));
   const out=now.filter(x=>!x.type&&!x.fan),total=f=>$(sum(now.filter(f).map(x=>x.amount)));
   const names=[...new Set([...cats().map(c=>c.name),...out.map(x=>x.cat)])];
-  const allBudget=sum(cats().map(c=>c.budget)),p=C.S().pay?.[m]||C.plan(),living=p.salary-p.dca-p.low-p.class-p.fan;
+  const allBudget=sum(cats().map(c=>c.budget));
   const btn=(a,l,id='')=>`<button class="g text-sm" data-l="${a}" data-id="${e(id)}">${l}</button>`;
   el.innerHTML=`<div class="card mb-3 grid grid-cols-2"><div><small>本月收入</small><div class="text-xl font-bold">${total(x=>x.type==='income')}</div></div><div class="stub pl-4"><small>本月支出</small><div class="text-xl font-bold">${total(x=>!x.type||x.type==='fixed')}</div></div></div>
   <div class="flex flex-wrap gap-2 mb-3">${btn('in','記收入')}${btn('cash','記領錢')}${btn('wizard',C.S().pay?.[m]?'修改本月分配':'發薪精靈')}${classLeft()?btn('fixed',`英文課轉出（剩 ${classLeft()} 期）`):''}</div>
   <div class="grid lg:grid-cols-2 gap-3 items-start">
   <section class="card"><h2 class="font-bold mb-2">項目預算</h2>
-  ${allBudget>living?`<p class="text-sm text-red-700">項目預算合計 ${$(allBudget)}，超過生活預算 ${$(living)}</p>`:''}
+  ${allBudget?`<p class="text-sm">每月生活預算 ${$(allBudget)}</p>`:''}
   ${names.map(name=>{const i=cats().findIndex(c=>c.name===name),b=n(cats()[i]?.budget),used=sum(out.filter(x=>x.cat===name).map(x=>x.amount));return `<div class="py-2 border-t text-sm"><div class="flex justify-between items-center"><span>${e(name)}</span><span>${$(used)}${b?' / '+$(b):''} ${b&&used>b?`<b class="text-red-700">超支 ${$(used-b)}</b>`:b?'剩 '+$(b-used):''} ${i>=0?btn('cat','改',i):''}</span></div>${b?`<div class="h-2 rounded bg-stone-200 mt-1"><div class="h-2 rounded ${used>b?'bg-red-700':'on'}" style="width:${Math.min(100,used/b*100)}%"></div></div>`:''}</div>`}).join('')}
   <div class="mt-2">${btn('cat','＋ 新增項目',-1)}</div></section>
   <section class="card"><h2 class="font-bold mb-2">保留款</h2>
