@@ -17,6 +17,17 @@ function bankBal(b){
   return n(o?.balance)+sum(live().filter(t=>t.ts>at),t=>t.moves?.bank?.[b])
     +sum(C.exp().filter(e=>e.ts>at&&PAYBANK[e.pay]===b),e=>e.type==='income'?e.amount:-e.amount);
 }
+const CUR={USD:'美金',JPY:'日圓',EUR:'歐元',GBP:'英鎊',CNY:'人民幣',HKD:'港幣',AUD:'澳幣',KRW:'韓元'};
+// 外幣持有：依流水順序算平均成本，不抓即時匯率
+function fxHold(){
+  const g={};
+  live().filter(t=>t.fx).sort((a,b)=>a.ts-b.ts).forEach(t=>{
+    const {bank,cur,qty,cost}=t.fx,h=g[bank+cur]??={bank,cur,qty:0,cost:0};
+    if(qty<0)h.cost-=h.qty?h.cost/h.qty*-qty:0;else h.cost+=cost;
+    h.qty+=qty;
+  });
+  return Object.values(g).filter(h=>h.qty>0);
+}
 function holdings(){
   const g={};
   [...D.holdings].sort((a,b)=>String(a.date).localeCompare(b.date)||n(a.timestamp?.seconds)-n(b.timestamp?.seconds)).forEach(t=>{
@@ -31,7 +42,7 @@ function holdings(){
 // 一個操作＝一筆流水（含帳戶與資金池增減），撤銷就是刪掉它
 function post(op){
   const amt=n(op.amount),a=op.broker,moves={bank:{},pool:{}},add=(t,k,v)=>moves[t][k]=(moves[t][k]||0)+v,id=crypto.randomUUID();
-  let note='',ref=null;
+  let note='',ref=null,fx=null;
   if(op.kind==='buy'){
     const k=op.pool+'_'+a;
     if(amt>poolBal(k))return alert(`${BROKER[a]}${POOL[op.pool]}池餘額不足`),false;
@@ -47,19 +58,34 @@ function post(op){
     if(op.from!==op.to){add('bank',op.from,-amt);add('bank',op.to,amt)}
     if(op.pool){if(!BROKER[op.to])return alert('資金池只能放在玉山或國泰'),false;add('pool',op.pool+'_'+op.to,amt)}
     note=`${BANK[op.from]} → ${BANK[op.to]}${op.pool?'（'+POOL[op.pool]+'池）':''}`;
+  }else if(op.kind.startsWith('fx')){
+    const q=Math.floor(n(op.fx)),twd=Math.floor(amt),name=CUR[op.cur];
+    if(q<=0)return alert('外幣金額至少要 1'),false;
+    if(op.kind==='fxsell'){
+      if(q>(fxHold().find(h=>h.bank===a&&h.cur===op.cur)?.qty||0))return alert('外幣持有不足'),false;
+      add('bank',a,twd);
+    }else if(op.kind==='fxbuy')add('bank',a,-twd);
+    fx={bank:a,cur:op.cur,qty:op.kind==='fxsell'?-q:q,cost:op.kind==='fxbuy'||op.kind==='fxinit'?twd:0};
+    note=`${BROKER[a]} ${{fxbuy:'買入',fxsell:'換回',fxint:'利息',fxinit:'原有持有'}[op.kind]} ${name} ${q.toLocaleString()}`;
   }else{add('pool','dca_'+a,-amt);add('pool','fund_'+a,amt);note=`${op.ticker} 未成交，預算轉低接池`}
   const b=C.batch();
   if(ref)b.set(C.ref(ref[0],id),{...ref[1],txId:id,timestamp:{seconds:Math.floor(Date.now()/1000)}});
-  b.set(C.ref('fund_transactions',id),{live:true,ts:Date.now(),type:op.kind,note,amount:amt,moves,ref:ref?.[0]||''});
+  b.set(C.ref('fund_transactions',id),{live:true,ts:Date.now(),type:op.kind,note,amount:amt,moves,ref:ref?.[0]||'',...(fx?{fx}:{})});
   b.commit().catch(e=>alert('入帳失敗：'+e.code));return true;
 }
 function submit(op){
-  if(!(n(op.amount)!==0))return alert('金額不可為 0');
+  if(!n(op.amount)&&!n(op.fx))return alert('金額不可為 0');
   if(navigator.onLine)post(op);
   else{C.set('drafts',crypto.randomUUID(),op);alert('目前離線，已存為待確認草稿')}
 }
 const who=(o={})=>pick('broker','券商',BROKER,o.broker)+`<label class="block text-sm">股票代號<input name="ticker" value="${C.esc(o.ticker||'')}" required></label>`;
 const date=()=>`<label class="block text-sm">日期<input name="date" type="date" value="${C.ymd()}" required></label>`;
+function fxForm(){
+  C.dialog(`<b>外幣紀錄</b>${pick('kind','類型',{fxbuy:'台幣買外幣',fxsell:'外幣換回台幣',fxint:'利息',fxinit:'原有持有（不扣帳戶）'})}${pick('broker','銀行',BROKER)}${pick('cur','幣別',CUR)}${num('fx','外幣金額')}${num('amount','台幣金額（利息填 0；原有持有填成本）')}${date()}`,f=>{
+    if(f.kind!=='fxint'&&Math.floor(n(f.amount))<=0)return alert('請填台幣金額');
+    submit({...f});
+  });
+}
 function form(kind,o={}){
   const body={
     buy:()=>who(o)+pick('pool','扣哪個池',POOL,o.pool)+num('shares','股數（美股可小數）')+num('amount','實際扣款台幣（含手續費）',o.amount)+date(),
@@ -99,10 +125,11 @@ export function render(el){
   const row=(l,r)=>`<div class="flex justify-between items-center gap-2 py-1 border-t text-sm"><span>${l}</span><span class="text-right">${r}</span></div>`;
   const card=(t,body)=>`<section class="card"><h2 class="font-bold mb-2">${t}</h2>${body}</section>`;
   el.innerHTML=`<div class="card mb-3"><small>可動用現金</small><div class="text-2xl font-bold">${m(free)}</div><small>帳戶合計 − 資金池 − 預扣 − 追星金庫（發薪保留款第 3 階段加入）</small></div>
-  <div class="flex flex-wrap gap-2 mb-3">${btn('buy','買進')}${btn('sell','賣出')}${btn('div','股息')}${btn('move','轉帳／分配')}</div>
+  <div class="flex flex-wrap gap-2 mb-3">${btn('buy','買進')}${btn('sell','賣出')}${btn('div','股息')}${btn('move','轉帳／分配')}${btn('fx','外幣')}</div>
   <div class="grid lg:grid-cols-2 gap-3 items-start">
   ${D.drafts.length?card('待確認草稿',D.drafts.map(d=>row(`${e(d.kind)} ${e(d.ticker||'')} ${m(n(d.amount))}`,btn('ok','入帳',d.id)+btn('drop','刪除',d.id))).join('')):''}
   ${card('帳戶',banks.map(b=>row(`${BANK[b]} <b>${m(bal[b])}</b>${BROKER[b]?`<br><small>${Object.entries(POOL).map(([t,l])=>l+' '+m(poolBal(t+'_'+b))).join('、')}</small>`:''}${bal[b]<locked(b)?'<br><small class="text-red-700">餘額低於資金池，投資款被動用了</small>':''}`,btn('bank','對帳',b))).join(''))}
+  ${card('外幣持有',fxHold().map(h=>row(`${BROKER[h.bank]} ${CUR[h.cur]} <b>${Math.floor(h.qty).toLocaleString()}</b>`,`成本 ${m(Math.floor(h.cost))}<br>均價匯率 ${(h.cost/h.qty).toFixed(4)}`)).join('')||'按上方「外幣」新增。')}
   ${card('持股（均價／折抵股息後）',holdings().map(h=>row(`${e(h.ticker)} ${BROKER[h.account]}　${+h.shares.toFixed(5)} 股`,`${(h.cost/h.shares).toFixed(2)}／${(Math.max(0,h.cost-h.div)/h.shares).toFixed(2)}`)).join('')||'匯入備份或買進後顯示。')}
   ${card('定期定額　'+m(sum(D.dca_settings,x=>x.amount))+'／月',btn('dca','新增')+[...D.dca_settings].sort((a,b)=>a.day-b.day).map(x=>row(`${n(x.day)} 號 ${e(x.ticker)} ${BROKER[x.account]||'未指定券商'}<br>${m(n(x.amount))}`,(x.account?btn('hit','成交',x.id)+btn('miss','未成交',x.id):'')+btn('dca','改',x.id)+btn('rm','刪',x.id))).join(''))}
   ${card('預扣支出',btn('hold','新增')+D.withheld_expenses.map(x=>row(`${e(x.item)} ${m(n(x.amount))}`,btn('paid','移除',x.id))).join(''))}
@@ -115,6 +142,7 @@ document.addEventListener('click',ev=>{
   const {v,id}=t.dataset,x=D.dca_settings.find(d=>d.id===id);
   if(['buy','sell','div','move'].includes(v))form(v);
   if(v==='dca')dca(x);
+  if(v==='fx')fxForm();
   if(v==='hit')form('buy',{broker:x.account,ticker:x.ticker,pool:'dca',amount:x.amount});
   if(v==='miss'&&confirm('本期未成交，預算轉到低接池？'))submit({kind:'miss',broker:x.account,ticker:x.ticker,amount:x.amount});
   if(v==='rm'&&confirm('刪除這筆約定？'))C.del('dca_settings',id);
