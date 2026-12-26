@@ -91,12 +91,16 @@ function fxForm(t){
 }
 function form(kind,o={}){
   const body={
-    buy:()=>who(o)+pick('pool','扣哪個池',POOL,o.pool)+num('shares','股數（美股可小數）')+num('amount','實際扣款台幣（含手續費）',o.amount)+date(),
-    sell:()=>who(o)+num('shares','股數')+num('amount','實際入帳台幣')+date(),
+    buy:()=>who(o)+pick('pool','扣哪個池',POOL,o.pool)+num('shares','股數（美股可小數）')+num('amount','實際扣款台幣（含手續費）',o.amount)+'<p class="hint text-sm font-bold"></p>'+date(),
+    sell:()=>who(o)+num('shares','股數')+'<p class="hint text-sm font-bold"></p>'+num('amount','實際入帳台幣')+date(),
     div:()=>who(o)+num('amount','股息金額（未扣手續費）')+date(),
     move:()=>pick('from','從',BANK,'ctbc')+pick('to','到（同一家＝只調整池子，可填負數）',BANK,'yushan')+pick('pool','放進資金池',{'':'不放',...POOL})+num('amount','金額')
   }[kind]();
-  C.dialog(`<b>${{buy:'買進',sell:'賣出',div:'股息登記',move:'轉帳／分配資金池'}[kind]}</b>${body}`,f=>submit({kind,...f,ticker:f.ticker?.trim().toUpperCase()}));
+  C.dialog(`<b>${{buy:'買進',sell:'賣出',div:'股息登記',move:'轉帳／分配資金池'}[kind]}</b>${body}`,f=>{
+    const op={kind,...f,ticker:tk(f.ticker)};
+    if((kind==='buy'||kind==='sell')&&!sane({...op,shares:n(f.shares),amount:n(f.amount)}))return;
+    submit(op);
+  });
 }
 function dca(x={}){
   C.dialog(`<b>定期定額約定</b>${who({broker:x.account,ticker:x.ticker})}${num('day','每月幾號',x.day)}${num('amount','台幣金額',x.amount)}`,f=>C.set('dca_settings',x.id||crypto.randomUUID(),{ticker:f.ticker.trim().toUpperCase(),account:f.broker,day:n(f.day),amount:n(f.amount)}));
@@ -127,6 +131,49 @@ export function stats(){
   Object.entries(POOL).forEach(([t,l])=>top.push([l+'池',sum(Object.keys(BROKER),b=>poolBal(t+'_'+b))]));
   return {assets:top,dividends:D.dividends};
 }
+let sub='pool',who2='all',el0;
+const tk=v=>String(v||'').replace(/\s/g,'').toUpperCase();
+// 防呆：只提醒，確認後仍可儲存
+function sane({ticker,broker,shares,amount,date,plan}){
+  const price=amount/shares,same=D.holdings.filter(h=>tk(h.ticker)===ticker),w=[];
+  const last=[...same].sort((a,b)=>String(b.date).localeCompare(a.date))[0];
+  if(last&&Math.abs(price/last.purchasePrice-1)>0.3)w.push(`單價 ${price.toFixed(2)} 和上次 ${(+last.purchasePrice).toFixed(2)} 差很多，股數和均價是不是填反了？`);
+  if(!same.length){const like=D.holdings.find(h=>tk(h.ticker).replace(/^0+/,'')===ticker.replace(/^0+/,''));w.push(`沒有 ${ticker} 的紀錄${like?`，是不是 ${tk(like.ticker)}？`:'，請確認代號'}`)}
+  if(same.some(h=>h.date===date&&(h.account||'yushan')===broker&&Math.abs(h.shares)===shares&&Math.abs(h.purchasePrice-price)<0.01))w.push('同一天已有一筆相同的紀錄，是否重複登記？');
+  if(plan&&Math.abs(amount/plan-1)>0.2)w.push(`金額 ${C.money(amount)} 和計畫 ${C.money(plan)} 差超過 20%`);
+  return !w.length||confirm(w.join('\n')+'\n\n確定要儲存嗎？');
+}
+document.addEventListener('input',ev=>{
+  const f=ev.target.form,h=f?.querySelector('.hint');if(!h)return;
+  const q=n(f.shares?.value),p=n(f.price?.value),t=n((f.total||f.amount)?.value);
+  h.textContent=q&&(t||p)?(t?`${q} 股，合計 ${C.money(t)}，均價 ${(t/q).toFixed(2)}`:`${q} 股 × ${p} = ${C.money(Math.ceil(q*p-1e-6))}`):'';
+});
+// 一次性修正舊資料
+function fixes(){
+  const out=[],H=D.holdings,set=(h,patch,label)=>out.push({label,run:b=>{const {id,...x}=h;b.set(C.ref('holdings',id),{...x,...patch})}});
+  H.forEach(h=>{
+    const t=tk(h.ticker);
+    if(t==='2330'&&h.account==='cathay'&&h.date==='2026-11-06'&&+h.shares===2040&&+h.purchasePrice===2)set(h,{shares:2,purchasePrice:2040},'11/06 國泰 2330：2,040 股×2 → 2 股×2,040');
+    else if(t==='2454'&&h.ticker!==t)set(h,{ticker:t},'國泰 2454：去掉代號空白');
+    else if(t==='9816'&&(h.account||'yushan')==='yushan'&&+h.shares===2000)set(h,{ticker:'009816'},'玉山 9816 → 009816');
+  });
+  const dup=H.filter(h=>h.ticker==='0050'&&h.date==='2026-12-18'&&+h.shares===48&&+h.purchasePrice===92.6&&(h.account||'yushan')==='yushan');
+  if(dup.length===2&&!D.fund_transactions.some(t=>t.id==='fix-1218'))out.push({label:'12/18 玉山 0050：刪除重複的一筆，$4,445 轉入國泰低接池',run:b=>{b.delete(C.ref('holdings',dup[1].id));b.set(C.ref('fund_transactions','fix-1218'),{live:true,ts:Date.now(),type:'fix',note:'12/18 重複登記退回（國泰低接池）',amount:4445,moves:{bank:{},pool:{fund_cathay:4445}},ref:''})}});
+  return out;
+}
+function applyFix(){
+  const list=fixes();
+  if(!navigator.onLine)return alert('請連線後再修正');
+  if(!confirm('即將修改：\n'+list.map(f=>f.label).join('\n')))return;
+  const b=C.batch();list.forEach(f=>f.run(b));b.commit().catch(e=>alert('修正失敗：'+e.code));
+}
+function editHolding(h){
+  const box=(k,l,v,t='number')=>`<label class="block text-sm">${l}<input name="${k}" type="${t}" step="any" value="${C.esc(v)}" required></label>`;
+  C.dialog(`<b>修改歷史紀錄</b><p class="text-sm">只改持股，不動資金池和銀行餘額。</p>${pick('account','券商',BROKER,h.account||'yushan')}${box('ticker','代號',tk(h.ticker),'text')}${box('date','日期',h.date,'date')}${box('shares','股數',Math.abs(h.shares))}${box('price','單價',h.purchasePrice)}<p class="hint text-sm font-bold"></p>`,f=>{
+    const {id,...x}=h;if(n(f.shares)<=0||n(f.price)<=0)return alert('股數和單價要大於 0');
+    C.set('holdings',id,{...x,account:f.account,ticker:tk(f.ticker),date:f.date,shares:(h.shares<0?-1:1)*n(f.shares),purchasePrice:n(f.price)});
+  });
+}
 const thisMonth=()=>C.ymd().slice(0,7);
 const done=x=>live().some(t=>t.dcaId===x.id&&t.month===thisMonth());
 function calendar(){
@@ -136,42 +183,72 @@ function calendar(){
     return `<div class="rounded-md py-1 ${list.length?'on cursor-pointer':''}" ${one?`data-v="settle" data-id="${C.esc(list[0].id)}"`:''}>${i+1}${list.map(x=>`<button class="block w-full ${one?'':'underline'}" style="font-size:11px" ${one?'':`data-v="settle" data-id="${C.esc(x.id)}"`}>${done(x)?'✓ ':''}${C.esc(x.ticker)}</button>`).join('')}</div>`}).join('')}</div><small>點格子登記；一天有多檔時點代號。✓＝本月已登記</small>`;
 }
 function settle(x){
-  if(done(x))return alert(`${x.ticker} 這期本月已登記。要改的話，請到「最近流水」撤銷後重登。`);
-  const month=thisMonth(),box=(k,l)=>`<label class="block text-sm">${l}<input name="${k}" type="number" step="any" min="0"></label>`;
-  C.dialog(`<b>定期定額 ${n(x.day)} 日　${C.esc(x.ticker)}</b><p class="text-sm">計畫金額 ${C.money(n(x.amount))}，扣定期定額池</p>${pick('result','結果',{ok:'✅ 成交',miss:'❌ 未成交（預算轉低接池）'})}${pick('broker','交易帳戶',BROKER,x.account)}${box('shares','實際股數')}${box('price','實際均價')}${box('total','實際扣款台幣（美股填這格；有填以此為準）')}<label class="block text-sm">成交日期<input name="date" type="date" value="${month}-${String(Math.min(n(x.day),28)).padStart(2,'0')}" required></label>`,f=>{
-    const base={broker:f.broker,ticker:x.ticker,date:f.date,dcaId:x.id,month};
-    if(f.result==='miss')return submit({...base,kind:'miss',amount:n(x.amount)});
-    const amount=n(f.total)||Math.ceil(n(f.shares)*n(f.price)-1e-6);
-    if(n(f.shares)<=0||amount<=0)return alert('請填股數，以及均價或扣款台幣');
-    submit({...base,kind:'buy',pool:'dca',shares:n(f.shares),amount});
-  });
+  if(done(x))return alert(`${x.ticker} 這期本月已登記。要改的話，請到「資金流水」撤銷後重登。`);
+  const month=thisMonth(),d=document.querySelector('#dlg'),us=/^[A-Z]+$/.test(tk(x.ticker));
+  const box=(k,l)=>`<input name="${k}" type="number" step="any" min="0" placeholder="${l}">`;
+  d.innerHTML=`<form method="dialog" class="space-y-3"><h2 class="text-lg">執行定期定額 - ${n(x.day)} 日</h2><p class="text-sm">標的 <b>${C.esc(x.ticker)}</b>，計畫金額 <b>${C.money(n(x.amount))}</b>，扣定期定額池</p>
+  <div class="grid sm:grid-cols-2 gap-3">
+  <div class="rounded-xl border p-3 space-y-2" style="background:#EDF3EE;border-color:#A9C2AE"><b>✅ 成交</b><select name="broker">${opts(BROKER,x.account)}</select>${box('shares','實際股數')}${box('price','實際均價')}${us?box('total','實際扣款台幣'):''}<input name="date" type="date" value="${month}-${String(Math.min(n(x.day),28)).padStart(2,'0')}"><p class="hint text-sm font-bold"></p><button class="b w-full" value="ok">確認成交並扣款</button></div>
+  <div class="rounded-xl border p-3 flex flex-col gap-2" style="background:#F6EDE8;border-color:#D4BBAA"><b>❌ 未成交</b><p class="text-sm grow">計畫金額全額轉入同券商的低接池。</p><button class="g w-full" style="background:#8A5A44;color:#fff" value="miss">確認未成交並結算</button></div></div>
+  <button class="g w-full" value="x">取消</button></form>`;
+  d.onclose=()=>{
+    const f=Object.fromEntries(new FormData(d.firstChild)),r=d.returnValue,ticker=tk(x.ticker);
+    if(r==='miss')return submit({kind:'miss',broker:f.broker,ticker,amount:n(x.amount),date:f.date,dcaId:x.id,month});
+    if(r!=='ok')return;
+    const shares=n(f.shares),amount=n(f.total)||Math.ceil(shares*n(f.price)-1e-6);
+    if(shares<=0||amount<=0||!f.date)return alert('請填股數、均價和日期');
+    if(sane({ticker,broker:f.broker,shares,amount,date:f.date,plan:n(x.amount)}))submit({kind:'buy',pool:'dca',broker:f.broker,ticker,shares,amount,date:f.date,dcaId:x.id,month});
+  };
+  d.returnValue='';d.showModal();
 }
 export function render(el){
+  el0=el;
   const m=C.money,e=C.esc,banks=Object.keys(BANK),bal=Object.fromEntries(banks.map(b=>[b,bankBal(b)]));
   const locked=b=>BROKER[b]?sum(Object.keys(POOL),t=>poolBal(t+'_'+b)):0;
-  const held=sum(D.withheld_expenses,x=>x.amount),free=sum(banks,b=>bal[b]-locked(b))-held-C.fan()-C.held();
-  const btn=(a,l,id='')=>`<button class="g text-sm" data-v="${a}" data-id="${e(id)}">${l}</button>`;
+  const free=sum(banks,b=>bal[b]-locked(b))-sum(D.withheld_expenses,x=>x.amount)-C.fan()-C.held();
+  const btn=(a,l,id='',on)=>`<button class="g text-sm ${on?'on':''}" data-v="${a}" data-id="${e(id)}">${l}</button>`;
   const row=(l,r)=>`<div class="flex justify-between items-center gap-2 py-1 border-t text-sm"><span>${l}</span><span class="text-right">${r}</span></div>`;
   const card=(t,body)=>`<section class="card"><h2 class="font-bold mb-2">${t}</h2>${body}</section>`;
-  el.innerHTML=`<div class="card mb-3"><small>可動用現金</small><div class="text-2xl font-bold">${m(free)}</div><small>帳戶合計 − 資金池 − 預扣 − 追星金庫 − 發薪保留款與英文課待轉</small></div>
-  <div class="grid sm:grid-cols-3 gap-2 mb-3">${Object.entries(POOL).map(([t,l])=>`<div class="card"><small>${l}資金</small><div class="text-2xl font-bold">${m(sum(Object.keys(BROKER),b=>poolBal(t+'_'+b)))}</div><small>${Object.entries(BROKER).map(([b,bl])=>bl+' '+m(poolBal(t+'_'+b))).join('・')}</small></div>`).join('')}</div>
-  <div class="flex flex-wrap gap-2 mb-3">${btn('buy','買進')}${btn('sell','賣出')}${btn('div','股息')}${btn('move','轉帳／分配')}${btn('fx','外幣')}</div>
-  <div class="grid lg:grid-cols-2 gap-3 items-start">
-  ${D.drafts.length?card('待確認草稿',D.drafts.map(d=>row(`${e(d.kind)} ${e(d.ticker||'')} ${m(n(d.amount))}`,btn('ok','入帳',d.id)+btn('drop','刪除',d.id))).join('')):''}
-  ${card('帳戶',banks.map(b=>row(`${BANK[b]} <b>${m(bal[b])}</b>${BROKER[b]?`<br><small>${Object.entries(POOL).map(([t,l])=>l+' '+m(poolBal(t+'_'+b))).join('、')}</small>`:''}${bal[b]<locked(b)?'<br><small class="text-red-700">餘額低於資金池，投資款被動用了</small>':''}`,btn('bank','對帳',b))).join(''))}
-  ${card('外幣持有',fxHold().map(h=>row(`${BROKER[h.bank]} ${CUR[h.cur]} <b>${Math.floor(h.qty).toLocaleString()}</b>`,`成本 ${m(Math.ceil(h.cost-1e-6))}<br>均價匯率 ${(h.cost/h.qty).toFixed(3)}`)).join('')||'按上方「外幣」新增。')}
-  ${card('持股（均價／折抵股息後）',holdings().map(h=>row(`${e(h.ticker)} ${BROKER[h.account]}　${+h.shares.toFixed(5)} 股`,`${(h.cost/h.shares).toFixed(2)}／${(Math.max(0,h.cost-h.div)/h.shares).toFixed(2)}`)).join('')||'匯入備份或買進後顯示。')}
-  ${card('定期定額　'+m(sum(D.dca_settings,x=>x.amount))+'／月',btn('dca','新增')+calendar()+[...D.dca_settings].sort((a,b)=>a.day-b.day).map(x=>row(`${n(x.day)} 號 ${e(x.ticker)} ${BROKER[x.account]||'未指定券商'}<br>${m(n(x.amount))}`,btn('settle',done(x)?'✓ 已登記':'登記',x.id)+btn('dca','改',x.id)+btn('rm','刪',x.id))).join(''))}
-  ${card('預扣支出',btn('hold','新增')+D.withheld_expenses.map(x=>row(`${e(x.item)} ${m(n(x.amount))}`,btn('paid','移除',x.id))).join(''))}
-  ${card('最近流水',[...D.fund_transactions].sort((a,b)=>(b.ts||b.timestamp?.seconds*1000||0)-(a.ts||a.timestamp?.seconds*1000||0)).slice(0,20).map(t=>row(e(t.note),m(n(t.amount))+(t.live?' '+(t.fx?btn('fxedit','改',t.id):'')+btn('undo','撤銷',t.id):''))).join(''))}
-  ${card('匯入小金庫備份','<input type="file" id="vfile" accept=".json">')}</div>`;
-  el.querySelector('#vfile').onchange=ev=>ev.target.files[0]?.text().then(t=>preview(JSON.parse(t))).catch(()=>alert('檔案讀不出來'));
+  const table=(head,rows)=>`<div class="overflow-x-auto"><table class="w-full text-sm whitespace-nowrap"><tr>${head.map(h=>`<th class="text-left py-2 pr-3 font-normal" style="color:#6F6861">${h}</th>`).join('')}</tr>${rows.map(r=>`<tr class="border-t">${r.map(c=>`<td class="py-2 pr-3">${c}</td>`).join('')}</tr>`).join('')}</table></div>`;
+  const tabs=`<div class="card !p-1 grid grid-cols-3 gap-1 mb-3">${[['pool','資金池＋定期定額'],['stock','持股庫存'],['div','股息']].map(([k,l])=>btn('sub',l,k,sub===k)).join('')}</div>`;
+  let body='';
+  if(sub==='pool'){
+    const tint={fund:'#fff',dividend:'#EDF3EE',dca:'#F6F0E4'};
+    body=`<div class="card mb-3"><small>可動用現金</small><div class="text-3xl font-bold">${m(free)}</div><small>帳戶合計 − 資金池 − 預扣 − 追星金庫 − 發薪保留款與英文課待轉</small></div>
+    <div class="grid md:grid-cols-3 gap-3 mb-3">${Object.entries(POOL).map(([t,l])=>`<div class="card flex justify-between items-center gap-2" style="background:${tint[t]}"><div><small>${l}資金</small><div class="text-3xl font-bold">${m(sum(Object.keys(BROKER),b=>poolBal(t+'_'+b)))}</div></div><div class="text-right text-sm">${Object.entries(BROKER).map(([b,bl])=>`<div>${bl} <b>${poolBal(t+'_'+b).toLocaleString()}</b></div>`).join('')}</div></div>`).join('')}</div>
+    <div class="flex flex-wrap gap-2 mb-3">${btn('move','轉帳／分配')}${btn('fx','外幣')}</div>
+    <div class="grid lg:grid-cols-2 gap-3 items-start">
+    ${D.drafts.length?card('待確認草稿',D.drafts.map(d=>row(`${e(d.kind)} ${e(d.ticker||'')} ${m(n(d.amount))}`,btn('ok','入帳',d.id)+btn('drop','刪除',d.id))).join('')):''}
+    ${card('帳戶',banks.map(b=>row(`${BANK[b]} <b>${m(bal[b])}</b>${bal[b]<locked(b)?'<br><small class="text-red-700">餘額低於資金池，投資款被動用了</small>':''}`,btn('bank','對帳',b))).join(''))}
+    ${card('外幣持有',fxHold().map(h=>row(`${BROKER[h.bank]} ${CUR[h.cur]} <b>${Math.floor(h.qty).toLocaleString()}</b>`,`成本 ${m(Math.ceil(h.cost-1e-6))}　均價 ${(h.cost/h.qty).toFixed(3)}`)).join('')||'按上方「外幣」新增。')}
+    ${card('定期定額　'+m(sum(D.dca_settings,x=>x.amount))+'／月',btn('dca','新增')+calendar()+[...D.dca_settings].sort((a,b)=>a.day-b.day).map(x=>row(`${n(x.day)} 號 ${e(x.ticker)} ${BROKER[x.account]||'未指定券商'}　${m(n(x.amount))}`,btn('settle',done(x)?'✓':'登記',x.id)+btn('dca','改',x.id)+btn('rm','刪',x.id))).join(''))}
+    <div class="space-y-3">${card('預扣支出',btn('hold','新增')+D.withheld_expenses.map(x=>row(`${e(x.item)} ${m(n(x.amount))}`,btn('paid','移除',x.id))).join(''))}
+    ${card('資金流水',[...D.fund_transactions].sort((a,b)=>(b.ts||b.timestamp?.seconds*1000||0)-(a.ts||a.timestamp?.seconds*1000||0)).slice(0,20).map(t=>row(e(t.note),m(n(t.amount))+(t.live&&t.type!=='fix'?' '+(t.fx?btn('fxedit','改',t.id):'')+btn('undo','撤銷',t.id):''))).join(''))}
+    ${card('匯入舊版小金庫備份','<input type="file" id="vfile" accept=".json">')}</div></div>`;
+  }else if(sub==='stock'){
+    const list=holdings().filter(h=>who2==='all'||h.account===who2).sort((a,b)=>b.cost-a.cost);
+    const recent=[...D.holdings].sort((a,b)=>String(b.date).localeCompare(a.date)||n(b.timestamp?.seconds)-n(a.timestamp?.seconds)).slice(0,10);
+    body=`<div class="flex flex-wrap gap-2 mb-3">${btn('buy','買進')}${btn('sell','賣出')}${fixes().length?btn('fix','修正舊資料'):''}</div>
+    ${card('持股庫存',`<div class="flex gap-2 mb-2">${[['all','全部'],['yushan','玉山'],['cathay','國泰']].map(([k,l])=>btn('who',l,k,who2===k)).join('')}</div>`+table(['代號','券商','股數','均價','折抵後均價','總成本'],list.map(h=>[`<b>${e(h.ticker)}</b>`,BROKER[h.account],(+h.shares.toFixed(5)).toLocaleString(),(h.cost/h.shares).toFixed(2),(Math.max(0,h.cost-h.div)/h.shares).toFixed(2),m(h.cost)])))}
+    <div class="mt-3">${card('最新 10 筆異動',table(['日期','代號','帳戶','異動','單價','總額','來源','操作'],recent.map(h=>[e(h.date),`<b>${e(tk(h.ticker))}</b>`,BROKER[h.account||'yushan'],`${h.action==='sell'||h.shares<0?'賣出':'買入'} ${Math.abs(h.shares)} 股`,n(h.purchasePrice).toFixed(2),m(Math.abs(h.shares)*h.purchasePrice),h.source==='dca'||h.deductPool?.startsWith('dca')?'定期定額':h.source==='import'?'歷史匯入':'手動登記',h.txId?btn('undo','撤銷',h.txId):btn('hedit','改',h.id)+btn('hdel','刪',h.id)])))}</div>`;
+  }else{
+    const list=[...D.dividends].sort((a,b)=>String(b.date).localeCompare(a.date)),y=C.ymd().slice(0,4);
+    body=`<div class="flex gap-2 mb-3">${btn('div','股息登記')}</div>${card(`股息紀錄　今年 ${m(sum(list.filter(d=>String(d.date).startsWith(y)),d=>d.netAmount))}`,table(['日期','代號','券商','股息','實收'],list.map(d=>[e(d.date),`<b>${e(d.ticker)}</b>`,BROKER[d.account||'yushan'],m(n(d.amount)),m(n(d.netAmount))])))}`;
+  }
+  el.innerHTML=tabs+body;
+  const file=el.querySelector('#vfile');
+  if(file)file.onchange=ev=>ev.target.files[0]?.text().then(t=>preview(JSON.parse(t))).catch(()=>alert('檔案讀不出來'));
 }
 document.addEventListener('click',ev=>{
   const t=ev.target.closest('[data-v]');if(!t||!C)return;
   const {v,id}=t.dataset,x=D.dca_settings.find(d=>d.id===id);
   if(['buy','sell','div','move'].includes(v))form(v);
   if(v==='dca')dca(x);
+  if(v==='sub'){sub=id;render(el0)}
+  if(v==='who'){who2=id;render(el0)}
+  if(v==='fix')applyFix();
+  if(v==='hedit')editHolding(D.holdings.find(h=>h.id===id));
+  if(v==='hdel'&&confirm('刪除這筆歷史紀錄？只改持股，不動資金池和銀行餘額'))C.del('holdings',id);
   if(v==='settle'&&x)settle(x);
   if(v==='fx')fxForm();
   if(v==='fxedit')fxForm(D.fund_transactions.find(d=>d.id===id));
