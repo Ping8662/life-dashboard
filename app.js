@@ -1,9 +1,11 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
 import {getAuth,GoogleAuthProvider,signInWithPopup,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,setDoc,deleteDoc,onSnapshot,writeBatch} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,setDoc,deleteDoc,onSnapshot,writeBatch,getDocs} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 import config from "./firebase-config.js";
 import * as vault from "./vault.js";
 import * as ledger from "./ledger.js";
+import * as backup from "./backup.js";
+import * as growth from "./growth.js";
 
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -67,7 +69,13 @@ function heatmap(){
     const done=HABITS.filter(([id])=>id==='water'?w.water?.[x]>=2000:w[id]?.[x]).length;
     return `<div class="rounded-md text-center text-xs py-2" title="完成 ${done} 項" style="background:${color[done]}">${d.getDate()}</div>`;
   }).join('');
-  return `<div class="card max-w-md"><h2 class="mb-2">打卡月曆</h2><div class="grid grid-cols-7 gap-1">${[...'一二三四五六日'].map(d=>`<small class="text-center">${d}</small>`).join('')}${cells}</div><small>顏色越深，當天完成越多</small></div><p class="text-sm mt-3">資產圖表與備份還原會在第 4 階段加入。</p>`;
+  return `<div class="card max-w-md"><h2 class="mb-2">打卡月曆</h2><div class="grid grid-cols-7 gap-1">${[...'一二三四五六日'].map(d=>`<small class="text-center">${d}</small>`).join('')}${cells}</div><small>顏色越深，當天完成越多</small></div>`;
+}
+function growthData(){
+  const weeks=Object.keys(logs).sort().slice(-8).map(k=>({week:k,rate:Math.round(HABITS.filter(([id,,n])=>count(logs[k],id)>=n).length/HABITS.length*100)}));
+  const keys=[...new Set(eng.map(r=>ymd(monday(new Date(r.date+'T12:00')))))].sort().reverse().slice(0,12);
+  const funday=keys.map(k=>{const t=weekSum(new Date(k+'T12:00'));return {week:k,...t,lit:lit(t)}});
+  return {stats:vault.stats,weeks,funday,esc,money};
 }
 function render(){
   if(!path)return;
@@ -76,7 +84,7 @@ function render(){
   const app=$('#app');
   if(tab==='ledger'){ledger.render(app);return}
   if(tab==='vault'){vault.render(app);return}
-  if(tab!=='today'){app.innerHTML=heatmap();return}
+  if(tab!=='today'){app.innerHTML=heatmap();growth.render(app,growthData());backup.render(app);return}
   const w=wk(),today=(new Date().getDay()+6)%7,left=budgetLeft(),t=weekSum(monday()),all=sums(eng);
   const todo=HABITS.filter(([id,,n])=>count(w,id)<n&&!(id==='water'?w.water?.[today]>=2000:w[id]?.[today])).map(h=>h[1]);
   const ml=num(w.water?.[today]);
@@ -155,6 +163,7 @@ else{
     if(!u||path)return;
     path=`artifacts/life-dashboard/users/${u.uid}`;$('#login').hidden=true;$('#app').hidden=false;
     ledger.init({S:()=>S,saveS:x=>{S=x;set('habits','settings',x)},exp:()=>exp,plan,set,del,dialog,esc,ymd,money,render});
+    backup.start({watch,del,dialog,esc,ymd,list:c=>getDocs(collection(db,path,c)),doc:(c,id)=>doc(db,path,c,id),batch:()=>writeBatch(db),put:(id,x)=>setDoc(doc(db,path,'import_snapshots',id),x)});
     watch('habits',a=>S={...BASE,...a.find(x=>x.id==='settings')});
     watch('habit_logs',a=>logs=Object.fromEntries(a.map(x=>[x.id,x])));
     watch('english_logs',a=>eng=a);

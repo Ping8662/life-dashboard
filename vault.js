@@ -120,6 +120,13 @@ function preview(j){
   });
 }
 
+export function stats(){
+  const assets=holdings().map(h=>[h.ticker,h.cost]).sort((a,b)=>b[1]-a[1]);
+  const top=assets.slice(0,8),rest=sum(assets.slice(8),a=>a[1]);
+  if(rest)top.push(['其他股票',rest]);
+  Object.entries(POOL).forEach(([t,l])=>top.push([l+'池',sum(Object.keys(BROKER),b=>poolBal(t+'_'+b))]));
+  return {assets:top,dividends:D.dividends};
+}
 function calendar(){
   const now=new Date(),y=now.getFullYear(),mo=now.getMonth(),blank=(new Date(y,mo,1).getDay()+6)%7,days=new Date(y,mo+1,0).getDate();
   return `<div class="grid grid-cols-7 gap-1 my-2 text-center text-xs">${[...'一二三四五六日'].map(d=>`<small>${d}</small>`).join('')}${'<i></i>'.repeat(blank)}${Array.from({length:days},(_,i)=>{
