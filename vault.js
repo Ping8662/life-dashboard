@@ -19,9 +19,9 @@ function bankBal(b){
 }
 const CUR={USD:'美金',JPY:'日圓',EUR:'歐元',GBP:'英鎊',CNY:'人民幣',HKD:'港幣',AUD:'澳幣',KRW:'韓元'};
 // 外幣持有：依流水順序算平均成本，不抓即時匯率
-function fxHold(){
+function fxHold(skip){
   const g={};
-  live().filter(t=>t.fx).sort((a,b)=>a.ts-b.ts).forEach(t=>{
+  live().filter(t=>t.fx&&t.id!==skip).sort((a,b)=>a.ts-b.ts).forEach(t=>{
     const {bank,cur,qty,cost}=t.fx,h=g[bank+cur]??={bank,cur,qty:0,cost:0};
     if(qty<0)h.cost-=h.qty?h.cost/h.qty*-qty:0;else h.cost+=cost;
     h.qty+=qty;
@@ -41,7 +41,7 @@ function holdings(){
 
 // 一個操作＝一筆流水（含帳戶與資金池增減），撤銷就是刪掉它
 function post(op){
-  const amt=n(op.amount),a=op.broker,moves={bank:{},pool:{}},add=(t,k,v)=>moves[t][k]=(moves[t][k]||0)+v,id=crypto.randomUUID();
+  const amt=n(op.amount),a=op.broker,moves={bank:{},pool:{}},add=(t,k,v)=>moves[t][k]=(moves[t][k]||0)+v,id=op.id||crypto.randomUUID();
   let note='',ref=null,fx=null;
   if(op.kind==='buy'){
     const k=op.pool+'_'+a;
@@ -59,10 +59,10 @@ function post(op){
     if(op.pool){if(!BROKER[op.to])return alert('資金池只能放在玉山或國泰'),false;add('pool',op.pool+'_'+op.to,amt)}
     note=`${BANK[op.from]} → ${BANK[op.to]}${op.pool?'（'+POOL[op.pool]+'池）':''}`;
   }else if(op.kind.startsWith('fx')){
-    const q=Math.floor(n(op.fx)),twd=Math.floor(amt),name=CUR[op.cur];
+    const q=Math.floor(n(op.fx)),twd=Math.ceil(amt-1e-6),name=CUR[op.cur];
     if(q<=0)return alert('外幣金額至少要 1'),false;
     if(op.kind==='fxsell'){
-      if(q>(fxHold().find(h=>h.bank===a&&h.cur===op.cur)?.qty||0))return alert('外幣持有不足'),false;
+      if(q>(fxHold(op.id).find(h=>h.bank===a&&h.cur===op.cur)?.qty||0))return alert('外幣持有不足'),false;
       add('bank',a,twd);
     }else if(op.kind==='fxbuy')add('bank',a,-twd);
     fx={bank:a,cur:op.cur,qty:op.kind==='fxsell'?-q:q,cost:op.kind==='fxbuy'||op.kind==='fxinit'?twd:0};
@@ -70,7 +70,7 @@ function post(op){
   }else{add('pool','dca_'+a,-amt);add('pool','fund_'+a,amt);note=`${op.ticker} 未成交，預算轉低接池`}
   const b=C.batch();
   if(ref)b.set(C.ref(ref[0],id),{...ref[1],txId:id,timestamp:{seconds:Math.floor(Date.now()/1000)}});
-  b.set(C.ref('fund_transactions',id),{live:true,ts:Date.now(),type:op.kind,note,amount:amt,moves,ref:ref?.[0]||'',...(fx?{fx}:{})});
+  b.set(C.ref('fund_transactions',id),{live:true,ts:op.ts||Date.now(),type:op.kind,note,amount:fx?Math.ceil(amt-1e-6):amt,moves,ref:ref?.[0]||'',...(fx?{fx}:{})});
   b.commit().catch(e=>alert('入帳失敗：'+e.code));return true;
 }
 function submit(op){
@@ -80,10 +80,13 @@ function submit(op){
 }
 const who=(o={})=>pick('broker','券商',BROKER,o.broker)+`<label class="block text-sm">股票代號<input name="ticker" value="${C.esc(o.ticker||'')}" required></label>`;
 const date=()=>`<label class="block text-sm">日期<input name="date" type="date" value="${C.ymd()}" required></label>`;
-function fxForm(){
-  C.dialog(`<b>外幣紀錄</b>${pick('kind','類型',{fxbuy:'台幣買外幣',fxsell:'外幣換回台幣',fxint:'利息',fxinit:'原有持有（不扣帳戶）'})}${pick('broker','銀行',BROKER)}${pick('cur','幣別',CUR)}${num('fx','外幣金額')}${num('amount','台幣金額（利息填 0；原有持有填成本）')}${date()}`,f=>{
-    if(f.kind!=='fxint'&&Math.floor(n(f.amount))<=0)return alert('請填台幣金額');
-    submit({...f});
+function fxForm(t){
+  const f0=t?.fx||{},box=(k,l,v='')=>`<label class="block text-sm">${l}<input name="${k}" type="number" step="any" min="0" value="${v}"></label>`;
+  C.dialog(`<b>${t?'修改':''}外幣紀錄</b>${pick('kind','類型',{fxbuy:'台幣買外幣',fxsell:'外幣換回台幣',fxint:'利息',fxinit:'原有持有（不扣帳戶）'},t?.type)}${pick('broker','銀行',BROKER,f0.bank)}${pick('cur','幣別',CUR,f0.cur)}${box('fx','外幣金額',t?Math.abs(f0.qty):'')}${box('rate','匯率（例如 4.152，填了會自動算台幣）')}${box('amount','或直接填台幣金額',t?t.amount:'')}<p class="text-sm">利息不用填匯率和台幣。</p>`,({rate,...f})=>{
+    if(n(rate)>0)f.amount=Math.ceil(Math.floor(n(f.fx))*n(rate)-1e-6);
+    if(f.kind==='fxint')f.amount=0;
+    else if(n(f.amount)<=0)return alert('請填匯率或台幣金額');
+    submit({...f,...(t?{id:t.id,ts:t.ts}:{})});
   });
 }
 function form(kind,o={}){
@@ -129,11 +132,11 @@ export function render(el){
   <div class="grid lg:grid-cols-2 gap-3 items-start">
   ${D.drafts.length?card('待確認草稿',D.drafts.map(d=>row(`${e(d.kind)} ${e(d.ticker||'')} ${m(n(d.amount))}`,btn('ok','入帳',d.id)+btn('drop','刪除',d.id))).join('')):''}
   ${card('帳戶',banks.map(b=>row(`${BANK[b]} <b>${m(bal[b])}</b>${BROKER[b]?`<br><small>${Object.entries(POOL).map(([t,l])=>l+' '+m(poolBal(t+'_'+b))).join('、')}</small>`:''}${bal[b]<locked(b)?'<br><small class="text-red-700">餘額低於資金池，投資款被動用了</small>':''}`,btn('bank','對帳',b))).join(''))}
-  ${card('外幣持有',fxHold().map(h=>row(`${BROKER[h.bank]} ${CUR[h.cur]} <b>${Math.floor(h.qty).toLocaleString()}</b>`,`成本 ${m(Math.floor(h.cost))}<br>均價匯率 ${(h.cost/h.qty).toFixed(4)}`)).join('')||'按上方「外幣」新增。')}
+  ${card('外幣持有',fxHold().map(h=>row(`${BROKER[h.bank]} ${CUR[h.cur]} <b>${Math.floor(h.qty).toLocaleString()}</b>`,`成本 ${m(Math.ceil(h.cost-1e-6))}<br>均價匯率 ${(h.cost/h.qty).toFixed(3)}`)).join('')||'按上方「外幣」新增。')}
   ${card('持股（均價／折抵股息後）',holdings().map(h=>row(`${e(h.ticker)} ${BROKER[h.account]}　${+h.shares.toFixed(5)} 股`,`${(h.cost/h.shares).toFixed(2)}／${(Math.max(0,h.cost-h.div)/h.shares).toFixed(2)}`)).join('')||'匯入備份或買進後顯示。')}
   ${card('定期定額　'+m(sum(D.dca_settings,x=>x.amount))+'／月',btn('dca','新增')+[...D.dca_settings].sort((a,b)=>a.day-b.day).map(x=>row(`${n(x.day)} 號 ${e(x.ticker)} ${BROKER[x.account]||'未指定券商'}<br>${m(n(x.amount))}`,(x.account?btn('hit','成交',x.id)+btn('miss','未成交',x.id):'')+btn('dca','改',x.id)+btn('rm','刪',x.id))).join(''))}
   ${card('預扣支出',btn('hold','新增')+D.withheld_expenses.map(x=>row(`${e(x.item)} ${m(n(x.amount))}`,btn('paid','移除',x.id))).join(''))}
-  ${card('最近流水',[...D.fund_transactions].sort((a,b)=>(b.ts||b.timestamp?.seconds*1000||0)-(a.ts||a.timestamp?.seconds*1000||0)).slice(0,20).map(t=>row(e(t.note),m(n(t.amount))+(t.live?' '+btn('undo','撤銷',t.id):''))).join(''))}
+  ${card('最近流水',[...D.fund_transactions].sort((a,b)=>(b.ts||b.timestamp?.seconds*1000||0)-(a.ts||a.timestamp?.seconds*1000||0)).slice(0,20).map(t=>row(e(t.note),m(n(t.amount))+(t.live?' '+(t.fx?btn('fxedit','改',t.id):'')+btn('undo','撤銷',t.id):''))).join(''))}
   ${card('匯入小金庫備份','<input type="file" id="vfile" accept=".json">')}</div>`;
   el.querySelector('#vfile').onchange=ev=>ev.target.files[0]?.text().then(t=>preview(JSON.parse(t))).catch(()=>alert('檔案讀不出來'));
 }
@@ -143,6 +146,7 @@ document.addEventListener('click',ev=>{
   if(['buy','sell','div','move'].includes(v))form(v);
   if(v==='dca')dca(x);
   if(v==='fx')fxForm();
+  if(v==='fxedit')fxForm(D.fund_transactions.find(d=>d.id===id));
   if(v==='hit')form('buy',{broker:x.account,ticker:x.ticker,pool:'dca',amount:x.amount});
   if(v==='miss'&&confirm('本期未成交，預算轉到低接池？'))submit({kind:'miss',broker:x.account,ticker:x.ticker,amount:x.amount});
   if(v==='rm'&&confirm('刪除這筆約定？'))C.del('dca_settings',id);
