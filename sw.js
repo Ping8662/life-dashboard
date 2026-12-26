@@ -1,4 +1,4 @@
-const V='life-v3',F='https://www.gstatic.com/firebasejs/11.6.1/firebase-';
+const V='life-v4',F='https://www.gstatic.com/firebasejs/11.6.1/firebase-';
 const LOCAL=['./','index.html','app.js','vault.js','ledger.js','firebase-config.js','manifest.webmanifest','icon-192.png','icon-512.png'];
 const CDN=['app','auth','firestore'].map(n=>F+n+'.js');
 const TW='https://cdn.tailwindcss.com/3.4.17';
