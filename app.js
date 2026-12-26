@@ -31,7 +31,8 @@ const bonuses=()=>Object.values(logs).flatMap(w=>Object.values(w.paid||{}));
 const fanTotal=()=>num(S.fanInit)+Object.values(S.pay||{}).reduce((a,p)=>a+num(p.fan),0)+bonuses().reduce((a,b)=>a+num(b.a),0)+exp.filter(e=>e.fan).reduce((a,e)=>a+(isIn(e)?1:-1)*num(e.amount),0);
 function budgetLeft(){
   const m=ymd().slice(0,7),p=S.pay?.[m]||plan();
-  return p.salary-p.dca-p.low-p.class-p.fan
+  const cat=(S.cats||[]).reduce((a,c)=>a+num(c.budget),0); // 有設項目預算就以合計為每月生活預算
+  return (cat||p.salary-p.dca-p.low-p.class-p.fan)
    -exp.filter(e=>isOut(e)&&!e.fan&&e.date?.startsWith(m)).reduce((a,e)=>a+num(e.amount),0)
    +exp.filter(e=>isIn(e)&&e.budget&&e.date?.startsWith(m)).reduce((a,e)=>a+num(e.amount),0)
    -bonuses().filter(b=>b.d?.startsWith(m)).reduce((a,b)=>a+num(b.a),0);
