@@ -123,11 +123,11 @@ function preview(j){
 export function render(el){
   const m=C.money,e=C.esc,banks=Object.keys(BANK),bal=Object.fromEntries(banks.map(b=>[b,bankBal(b)]));
   const locked=b=>BROKER[b]?sum(Object.keys(POOL),t=>poolBal(t+'_'+b)):0;
-  const held=sum(D.withheld_expenses,x=>x.amount),free=sum(banks,b=>bal[b]-locked(b))-held-C.fan();
+  const held=sum(D.withheld_expenses,x=>x.amount),free=sum(banks,b=>bal[b]-locked(b))-held-C.fan()-C.held();
   const btn=(a,l,id='')=>`<button class="g text-sm" data-v="${a}" data-id="${e(id)}">${l}</button>`;
   const row=(l,r)=>`<div class="flex justify-between items-center gap-2 py-1 border-t text-sm"><span>${l}</span><span class="text-right">${r}</span></div>`;
   const card=(t,body)=>`<section class="card"><h2 class="font-bold mb-2">${t}</h2>${body}</section>`;
-  el.innerHTML=`<div class="card mb-3"><small>可動用現金</small><div class="text-2xl font-bold">${m(free)}</div><small>帳戶合計 − 資金池 − 預扣 − 追星金庫（發薪保留款第 3 階段加入）</small></div>
+  el.innerHTML=`<div class="card mb-3"><small>可動用現金</small><div class="text-2xl font-bold">${m(free)}</div><small>帳戶合計 − 資金池 − 預扣 − 追星金庫 − 發薪保留款與英文課待轉</small></div>
   <div class="flex flex-wrap gap-2 mb-3">${btn('buy','買進')}${btn('sell','賣出')}${btn('div','股息')}${btn('move','轉帳／分配')}${btn('fx','外幣')}</div>
   <div class="grid lg:grid-cols-2 gap-3 items-start">
   ${D.drafts.length?card('待確認草稿',D.drafts.map(d=>row(`${e(d.kind)} ${e(d.ticker||'')} ${m(n(d.amount))}`,btn('ok','入帳',d.id)+btn('drop','刪除',d.id))).join('')):''}
