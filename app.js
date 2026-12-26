@@ -3,6 +3,7 @@ import {getAuth,GoogleAuthProvider,signInWithPopup,onAuthStateChanged} from "htt
 import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,setDoc,deleteDoc,onSnapshot,writeBatch} from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 import config from "./firebase-config.js";
 import * as vault from "./vault.js";
+import * as ledger from "./ledger.js";
 
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -18,7 +19,7 @@ const isOut=e=>!e.type; // 領錢（withdraw）不算收入也不算支出
 const CATS=['餐飲','交通','日用','班級','禮物','醫療','五月天','旅遊','奉獻','其他'];
 const PLAN={salary:53000,dca:30000,low:3000,class:5400,fan:2000};
 const PLAN_L={salary:'薪水',dca:'定期定額保留',low:'低接保留',class:'英文課',fan:'追星底薪'};
-const BASE={fanInit:0,courseInit:0,selfInit:0,streakInit:0,streakWeek:'',wCourse:8,wSelf:24,plans:{}};
+const BASE={fanInit:0,courseInit:0,selfInit:0,streakInit:0,streakWeek:'',salaryStart:'2027-01',salaryPosted:'',classTotal:13,reserveUsed:0,pay:{},wCourse:8,wSelf:24,plans:{}};
 let S={...BASE},logs={},eng=[],exp=[],tab='today',db,path,pending={};
 
 const set=(col,id,data)=>setDoc(doc(db,path,col,id),col==='daily_expenses'?{ts:Date.now(),...data}:data).catch(e=>alert('寫入失敗：'+e.code));
@@ -27,9 +28,9 @@ const wk=(k=ymd(monday()))=>logs[k]||{};
 const plan=()=>{const m=ymd().slice(0,7),k=Object.keys(S.plans||{}).filter(x=>x<=m).sort().pop();return {...PLAN,...(S.plans||{})[k]}};
 const count=(w,id)=>Object.values(w[id]||{}).filter(v=>id==='water'?v>=2000:v).length;
 const bonuses=()=>Object.values(logs).flatMap(w=>Object.values(w.paid||{}));
-const fanTotal=()=>num(S.fanInit)+bonuses().reduce((a,b)=>a+num(b.a),0)+exp.filter(e=>e.fan).reduce((a,e)=>a+(isIn(e)?1:-1)*num(e.amount),0);
+const fanTotal=()=>num(S.fanInit)+Object.values(S.pay||{}).reduce((a,p)=>a+num(p.fan),0)+bonuses().reduce((a,b)=>a+num(b.a),0)+exp.filter(e=>e.fan).reduce((a,e)=>a+(isIn(e)?1:-1)*num(e.amount),0);
 function budgetLeft(){
-  const p=plan(),m=ymd().slice(0,7);
+  const m=ymd().slice(0,7),p=S.pay?.[m]||plan();
   return p.salary-p.dca-p.low-p.class-p.fan
    -exp.filter(e=>isOut(e)&&!e.fan&&e.date?.startsWith(m)).reduce((a,e)=>a+num(e.amount),0)
    +exp.filter(e=>isIn(e)&&e.budget&&e.date?.startsWith(m)).reduce((a,e)=>a+num(e.amount),0)
@@ -61,18 +62,13 @@ function render(){
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
   $('#add').hidden=tab==='vault'||tab==='growth';
   const app=$('#app');
-  if(tab==='ledger'){
-    const m=ymd().slice(0,7),month=exp.filter(e=>e.date.startsWith(m)),total=f=>money(month.filter(f).reduce((a,e)=>a+num(e.amount),0));
-    app.innerHTML=`<div class="card mb-3 grid grid-cols-2"><div><small>本月收入</small><div class="text-xl font-bold">${total(isIn)}</div></div><div class="stub pl-4"><small>本月支出</small><div class="text-xl font-bold">${total(isOut)}</div></div></div>
-    <div class="grid grid-cols-2 gap-2 mb-3"><button id="addIn" class="g">＋ 記收入</button><button id="addCash" class="g">記領錢</button></div>
-    <div class="card"><h2 class="font-bold mb-2">最近的收支</h2>${[...exp].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,30).map(e=>`<div class="flex justify-between gap-2 py-2 border-b text-sm"><span>${esc(e.date.slice(5))} ${esc(e.cat)} ${esc(e.note)}<br><small>${esc(e.pay)}${e.fan?'（追星）':''}${e.budget?'（加入生活預算）':''}</small></span><span>${isIn(e)?'＋':isOut(e)?'－':''}${money(e.amount)} <button class="g" data-del="${esc(e.id)}">刪除</button></span></div>`).join('')||'還沒有收支紀錄。'}</div>`;return;
-  }
+  if(tab==='ledger'){ledger.render(app);return}
   if(tab==='vault'){vault.render(app);return}
   if(tab!=='today'){app.innerHTML=`<div class="card">圖表與備份還原會在第 4 階段加入。</div>`;return}
   const w=wk(),today=(new Date().getDay()+6)%7,left=budgetLeft(),t=weekSum(monday()),all=sums(eng);
   const todo=HABITS.filter(([id,,n])=>count(w,id)<n&&!(id==='water'?w.water?.[today]>=2000:w[id]?.[today])).map(h=>h[1]);
   const ml=num(w.water?.[today]);
-  app.innerHTML=`
+  app.innerHTML=`${ledger.needWizard()?'<p class="card mb-3 text-sm">本月還沒分配薪水，到「帳本」按發薪精靈。</p>':''}
   <div class="card grid grid-cols-2 !p-0 mb-3"><div class="p-4"><small>本月生活預算剩餘</small><div class="text-2xl font-bold ${left<0?'text-red-700':''}">${money(left)}</div></div><div class="p-4 stub"><small>追星小金庫</small><div class="text-2xl font-bold">${money(fanTotal())}</div></div></div>
   ${new Date().getHours()>=20&&todo.length?`<p class="card mb-3 text-sm">今天還沒做：${todo.join('、')}</p>`:''}
   <div class="grid lg:grid-cols-2 gap-3 items-start">
@@ -97,29 +93,15 @@ function dialog(html,save){
 const field=(k,l,v,type='number')=>`<label class="block text-sm">${l}<input name="${k}" type="${type}" value="${esc(v)}" ${type==='number'?'step="1"':''} required></label>`;
 const options=a=>a.map(x=>`<option>${x}</option>`).join('');
 
-$('#add').onclick=()=>dialog(`<b>記一筆支出</b>${field('amount','金額','')}${field('date','日期',ymd(),'date')}<select name="cat">${options(CATS)}</select><select name="pay">${options(PAY)}</select><input name="note" placeholder="備註（可不填）"><label class="text-sm"><input type="checkbox" name="fan"> 從追星小金庫扣</label>`,f=>{
-  if(num(f.amount)<=0)return alert('金額要大於 0');
-  const id=crypto.randomUUID();set('daily_expenses',id,{...f,amount:num(f.amount),fan:!!f.fan});
-});
-function addIncome(){
-  dialog(`<b>記一筆收入</b>${field('amount','金額','')}${field('date','日期',ymd(),'date')}<label class="block text-sm">類別<select name="cat">${options(IN_CATS)}</select></label><label class="block text-sm">存入<select name="pay">${options(['中國信託','國泰','玉山','現金'])}</select></label><label class="block text-sm">用途<select name="to"><option value="">只記錄（存起來）</option><option value="budget">加進本月生活預算</option><option value="fan">存進追星小金庫</option></select></label><input name="note" placeholder="備註（可不填）">`,({to,...f})=>{
-    if(num(f.amount)<=0)return alert('金額要大於 0');
-    set('daily_expenses',crypto.randomUUID(),{...f,type:'income',amount:num(f.amount),budget:to==='budget',fan:to==='fan'});
-  });
-}
-function addCash(){
-  dialog(`<b>記一筆領錢</b>${field('amount','金額','')}${field('date','日期',ymd(),'date')}<label class="block text-sm">從哪個帳戶領<select name="pay">${options(['中國信託','國泰','玉山'])}</select></label>`,f=>{
-    if(num(f.amount)<=0)return alert('金額要大於 0');
-    set('daily_expenses',crypto.randomUUID(),{...f,type:'withdraw',cat:'領錢',note:'',amount:num(f.amount),fan:false});
-  });
-}
+$('#add').onclick=()=>ledger.form('out');
 $('#openSet').onclick=()=>{
   if(!path)return;
-  const p=plan(),keys={fanInit:'追星小金庫初始餘額（勿重複包含本週在此補打的獎金）',courseInit:'FUNDAY 初始累積課程堂數',selfInit:'FUNDAY 初始累積自學分數',streakInit:'本週以前已連續週數',wCourse:'每週課程目標',wSelf:'每週自學目標'};
-  dialog(`<b>初始值與目標</b>${Object.entries(keys).map(([k,l])=>field(k,l,S[k])).join('')}<b>每月分配</b>${field('from','從哪個月生效',ymd().slice(0,7),'month')}${Object.entries(PLAN_L).map(([k,l])=>field(k,l,p[k])).join('')}`,f=>{
+  const p=plan(),keys={fanInit:'追星小金庫初始餘額（勿重複包含本週在此補打的獎金）',courseInit:'FUNDAY 初始累積課程堂數',selfInit:'FUNDAY 初始累積自學分數',streakInit:'本週以前已連續週數',classTotal:'英文課總剩餘期數（含已在本系統轉出的）',wCourse:'每週課程目標',wSelf:'每週自學目標'};
+  dialog(`<b>初始值與目標</b>${Object.entries(keys).map(([k,l])=>field(k,l,S[k])).join('')}${field('salaryStart','薪水自動入帳開始月份',S.salaryStart,'month')}<b>每月分配</b>${field('from','從哪個月生效',ymd().slice(0,7),'month')}${Object.entries(PLAN_L).map(([k,l])=>field(k,l,p[k])).join('')}`,f=>{
     const next={...S,plans:{...S.plans}};
     Object.keys(keys).forEach(k=>next[k]=num(f[k]));
     if(next.streakInit!==S.streakInit||!S.streakWeek)next.streakWeek=ymd(monday());
+    next.salaryStart=f.salaryStart;
     next.plans[f.from]=Object.fromEntries(Object.keys(PLAN).map(k=>[k,num(f[k])]));
     S=next;set('habits','settings',next);
   });
@@ -128,14 +110,11 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   const d=b.dataset,today=(new Date().getDay()+6)%7;
   if(d.tab){tab=d.tab;render()}
-  if(b.id==='addIn')addIncome();
-  if(b.id==='addCash')addCash();
   if(d.h)habit(d.h,d.i,d.h==='water'?(wk().water?.[d.i]>=2000?0:2000):(wk()[d.h]?.[d.i]?0:1));
   if(d.ml)habit('water',today,Math.max(0,num(wk().water?.[today])+num(d.ml)));
   if(b.id==='cool'){const k=ymd(monday());set('habit_logs',k,{...wk(),cool:wk().cool===ymd()?'':ymd()})}
   if(d.eng){const id=crypto.randomUUID();set('english_logs',id,{date:ymd(),ts:Date.now(),tag:d.eng,course:d.eng==='課程'?1:0,self:d.eng==='課程'?0:1})}
   if(d.undo&&confirm('刪除這筆打卡？'))del('english_logs',d.undo);
-  if(d.del&&confirm('刪除這筆紀錄？'))del('daily_expenses',d.del);
 });
 
 function badge(){
@@ -143,10 +122,13 @@ function badge(){
   $('#sync').textContent=!navigator.onLine?`離線暫存中（待同步 ${n}）`:n?`待同步 ${n} 筆`:path?'線上已同步':'尚未登入';
 }
 addEventListener('online',badge);addEventListener('offline',badge);
+const fresh=new Set();
 function watch(col,apply){
   onSnapshot(collection(db,path,col),{includeMetadataChanges:true},s=>{
     pending[col]=s.docs.filter(d=>d.metadata.hasPendingWrites).length;
-    apply(s.docs.map(d=>({...d.data(),id:d.id})));badge();render();
+    apply(s.docs.map(d=>({...d.data(),id:d.id})));
+    if(!s.metadata.fromCache){fresh.add(col);if(fresh.has('habits')&&fresh.has('daily_expenses'))ledger.autoSalary()}
+    badge();render();
   },e=>alert('讀取失敗：'+e.code));
 }
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
@@ -159,10 +141,11 @@ else{
   onAuthStateChanged(auth,u=>{
     if(!u||path)return;
     path=`artifacts/life-dashboard/users/${u.uid}`;$('#login').hidden=true;$('#app').hidden=false;
+    ledger.init({S:()=>S,saveS:x=>{S=x;set('habits','settings',x)},exp:()=>exp,plan,set,del,dialog,esc,ymd,money,render});
     watch('habits',a=>S={...BASE,...a.find(x=>x.id==='settings')});
     watch('habit_logs',a=>logs=Object.fromEntries(a.map(x=>[x.id,x])));
     watch('english_logs',a=>eng=a);
     watch('daily_expenses',a=>exp=a.filter(x=>x.date));
-    vault.start({watch,set,del,dialog,esc,ymd,money,fan:fanTotal,exp:()=>exp,ref:(c,id)=>doc(db,path,c,id),batch:()=>writeBatch(db)});
+    vault.start({watch,set,del,dialog,esc,ymd,money,fan:fanTotal,held:()=>ledger.reserve()+ledger.classDue(),exp:()=>exp,ref:(c,id)=>doc(db,path,c,id),batch:()=>writeBatch(db)});
   });
 }
