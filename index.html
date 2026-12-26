@@ -3,21 +3,29 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#6B9080">
+<meta name="theme-color" content="#FAF7F2">
 <title>生活儀表板</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&family=Noto+Serif+TC:wght@700&display=swap">
 <style>
-body{background:#F6F4EF;color:#2F3B35;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
-.card{background:#fff;border-radius:18px;padding:16px;border:1px solid #6b908033}
-.b{background:#6B9080;color:#fff;border-radius:12px;padding:8px 14px;font-weight:700}
-.g{border:1px solid #6b908066;border-radius:12px;padding:6px 10px;background:#fff}
-.on{background:#6B9080;color:#fff}
-input,select{border:1px solid #6b908055;border-radius:10px;padding:8px;width:100%;background:#fff}
+body{background:#FAF7F2;color:#332F2C;font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums;line-height:1.6}
+h1,h2,.serif{font-family:"Noto Serif TC",serif}
+small{color:#6F6861}
+.card{background:#fff;border-radius:14px;padding:16px;border:1px solid #E8E2D5}
+.b{background:#527361;color:#fff;border-radius:12px;padding:8px 14px;font-weight:700}
+.g{border:1px solid #E8E2D5;border-radius:12px;padding:6px 10px;background:#fff}
+.on{background:#CFDDD1!important;color:#332F2C;border-color:#A9C2AE}
+.ticket{background:#E5DBCE;border-color:#CBC4B9}
+.ticket small{color:#4F453F}
+.ticket .stub{border-color:#857268}
+.text-red-700{color:#8A5A44!important}.bg-red-700{background:#AD9382!important}
+input,select{border:1px solid #CBC4B9;border-radius:10px;padding:8px;width:100%;background:#fff}
 input[type=checkbox]{width:auto}
-dialog{border:0;border-radius:18px;padding:20px;width:min(92vw,420px)}
-.stub{border-left:2px dashed #6b908066}
+dialog{border:0;border-radius:18px;padding:20px;width:min(92vw,420px);background:#FAF7F2}
+.stub{border-left:2px dashed #CBC4B9}
+@media(min-width:1024px){body{padding-left:150px}nav{top:0;right:auto!important;width:150px;display:flex!important;flex-direction:column;gap:4px;padding:64px 10px;border-right:1px solid #E8E2D5;border-top:0}nav button{border-radius:10px}#add{bottom:2rem}}
 </style>
 </head>
 <body>
