@@ -19,9 +19,11 @@ const IN_CATS=['獎金','兼職','投資','禮金','退款','其他'];
 const isIn=e=>e.type==='income';
 const isOut=e=>!e.type; // 領錢（withdraw）不算收入也不算支出
 const CATS=['餐飲','交通','日用','班級','禮物','醫療','五月天','旅遊','奉獻','其他'];
+const habits=()=>HABITS.map(([id,name,n,a])=>[id,name,num(S['n_'+id]??n),num(S['a_'+id]??a)]);
+const HKEYS=Object.fromEntries(HABITS.flatMap(([id,name])=>[['n_'+id,name+'：每週目標次數'],['a_'+id,name+'：達標獎金']]));
 const PLAN={salary:53000,dca:30000,low:3000,class:5400,fan:2000};
 const PLAN_L={salary:'薪水',dca:'定期定額保留',low:'低接保留',class:'英文課',fan:'追星底薪'};
-const BASE={fanInit:0,courseInit:0,selfInit:0,streakInit:0,streakWeek:'',salaryStart:'2027-01',salaryPosted:'',classTotal:13,reserveUsed:0,pay:{},wCourse:8,wSelf:24,plans:{}};
+const BASE={n_water:5,a_water:100,n_english:6,a_english:100,n_book:4,a_book:100,n_move:2,a_move:75,fStart:'2026-12-21',adj:{},courseDebt:0,selfDebt:0,fTargets:{},fanInit:0,courseInit:0,selfInit:0,streakInit:0,streakWeek:'',salaryStart:'2027-01',salaryPosted:'',classTotal:13,reserveUsed:0,pay:{},wCourse:8,wSelf:24,plans:{}};
 let S={...BASE},logs={},eng=[],exp=[],tab='today',db,path,pending={};
 
 const set=(col,id,data)=>setDoc(doc(db,path,col,id),col==='daily_expenses'?{ts:Date.now(),...data}:data).catch(e=>alert('寫入失敗：'+e.code));
@@ -41,13 +43,35 @@ function budgetLeft(){
 }
 const sums=a=>a.reduce((t,r)=>({c:t.c+num(r.course),s:t.s+num(r.self)}),{c:0,s:0});
 function weekSum(mon){const end=new Date(mon);end.setDate(end.getDate()+6);return sums(eng.filter(r=>r.date>=ymd(mon)&&r.date<=ymd(end)))}
-const lit=t=>t.c>=S.wCourse&&t.s>=S.wSelf;
+const target=k=>{const key=Object.keys(S.fTargets||{}).filter(x=>x<=k).sort().pop();return key?S.fTargets[key]:[S.wCourse,S.wSelf]};
+// 餘額：正數＝待補，負數＝預修。由起算週往後累計「目標－完成」，再加手動調整
+function balance(k){
+  let c=num(S.courseDebt),f=num(S.selfDebt);
+  for(const d=monday(new Date(S.fStart+'T12:00'));ymd(d)<k;d.setDate(d.getDate()+7)){
+    const t=weekSum(d),[tc,ts]=target(ymd(d));c+=tc-t.c;f+=ts-t.s;
+  }
+  Object.entries(S.adj||{}).filter(([w])=>w<=k).forEach(([,[a,b]])=>{c+=a;f+=b});
+  return [c,f];
+}
+// 預修抵得過不足的週，一樣亮燈
+const lit=(t,k=ymd(monday()))=>{const [tc,ts]=target(k),[c,f]=k<S.fStart?[0,0]:balance(k);return t.c>=tc+Math.min(0,c)&&t.s>=ts+Math.min(0,f)};
+function debt(){
+  const k=ymd(monday()),t=weekSum(monday()),[tc,ts]=target(k),[c,f]=balance(k);
+  return {c:c-Math.max(0,t.c-tc),s:f-Math.max(0,t.s-ts)};
+}
+function editDebt(){
+  const d=debt(),up=v=>Math.max(0,v);
+  dialog(`<b>待補與預修</b><p class="text-sm">填「現在」的數字。本週還沒做完的部分，週末結束後會自動加進待補，這裡不用先算。</p>${field('dc','待補課程堂數',up(d.c))}${field('ds','待補自學分數',up(d.s))}${field('pc','預修課程堂數',up(-d.c))}${field('ps','預修自學分數',up(-d.s))}`,f=>{
+    const k=ymd(monday()),[a,b]=(S.adj||{})[k]||[0,0];
+    S={...S,adj:{...S.adj,[k]:[a+num(f.dc)-num(f.pc)-d.c,b+num(f.ds)-num(f.ps)-d.s]}};set('habits','settings',S);
+  });
+}
 function streak(){
-  let d=monday(),n=lit(weekSum(d))?1:0;
+  let d=monday(),n=lit(weekSum(d),ymd(d))?1:0;
   for(let i=0;i<520;i++){
     d.setDate(d.getDate()-7);
     if(S.streakWeek&&ymd(d)<S.streakWeek)return n+num(S.streakInit);
-    if(!lit(weekSum(d)))break; n++;
+    if(!lit(weekSum(d),ymd(d)))break; n++;
   }
   return n;
 }
@@ -55,7 +79,8 @@ function streak(){
 function habit(id,day,value){
   const key=ymd(monday()),w=structuredClone(wk(key));
   (w[id]??={})[day]=value; w.paid??={};
-  const h=HABITS.find(x=>x[0]===id);
+  const h=habits().find(x=>x[0]===id);
+  (w.t??={})[id]=h[2];
   if(count(w,id)>=h[2]) w.paid[id]??={d:ymd(),a:h[3]}; else delete w.paid[id];
   logs[key]=w; set('habit_logs',key,w); render();
 }
@@ -66,15 +91,15 @@ function heatmap(){
   const color=['#EFEBE2','#DFE8E0','#CFDDD1','#A9C2AE','#7F9F89'];
   const cells=Array.from({length:35},(_,i)=>{
     const d=new Date(start);d.setDate(d.getDate()+i);const w=wk(ymd(monday(d))),x=i%7;
-    const done=HABITS.filter(([id])=>id==='water'?w.water?.[x]>=2000:w[id]?.[x]).length;
+    const done=habits().filter(([id])=>id==='water'?w.water?.[x]>=2000:w[id]?.[x]).length;
     return `<div class="rounded-md text-center text-xs py-2" title="完成 ${done} 項" style="background:${color[done]}">${d.getDate()}</div>`;
   }).join('');
-  return `<div class="card max-w-md"><h2 class="mb-2">打卡月曆</h2><div class="grid grid-cols-7 gap-1">${[...'一二三四五六日'].map(d=>`<small class="text-center">${d}</small>`).join('')}${cells}</div><small>顏色越深，當天完成越多</small></div>`;
+  return `<div class="card max-w-md"><h2 class="mb-2">打卡月曆</h2><div class="grid grid-cols-7 gap-1">${[...'一二三四五六日'].map(d=>`<small class="text-center">${d}</small>`).join('')}${cells}</div><small>顏色越深，當天完成越多</small></div><div class="card max-w-md mt-3"><h2 class="mb-2">累計完成天數</h2>${habits().map(([id,name])=>{const days=Object.entries(logs).flatMap(([k,w])=>Object.entries(w[id]||{}).filter(([,v])=>id==='water'?v>=2000:v).map(([i])=>{const d=new Date(k+'T12:00');d.setDate(d.getDate()+ +i);return ymd(d)}));return `<div class="flex justify-between border-t py-1 text-sm"><span>${name}</span><span>本月 ${days.filter(d=>d.startsWith(ymd().slice(0,7))).length}・今年 ${days.filter(d=>d.startsWith(ymd().slice(0,4))).length}</span></div>`}).join('')}</div>`;
 }
 function growthData(){
-  const weeks=Object.keys(logs).sort().slice(-8).map(k=>({week:k,rate:Math.round(HABITS.filter(([id,,n])=>count(logs[k],id)>=n).length/HABITS.length*100)}));
+  const weeks=Object.keys(logs).sort().slice(-8).map(k=>({week:k,rate:Math.round(habits().filter(([id,,n])=>count(logs[k],id)>=(logs[k].t?.[id]??n)).length/habits().length*100)}));
   const keys=[...new Set(eng.map(r=>ymd(monday(new Date(r.date+'T12:00')))))].sort().reverse().slice(0,12);
-  const funday=keys.map(k=>{const t=weekSum(new Date(k+'T12:00'));return {week:k,...t,lit:lit(t)}});
+  const funday=keys.map(k=>{const t=weekSum(new Date(k+'T12:00'));return {week:k,...t,lit:lit(t,k)}});
   return {stats:vault.stats,weeks,funday,esc,money};
 }
 function render(){
@@ -86,7 +111,7 @@ function render(){
   if(tab==='vault'){vault.render(app);return}
   if(tab!=='today'){app.innerHTML=heatmap();growth.render(app,growthData());backup.render(app);return}
   const w=wk(),today=(new Date().getDay()+6)%7,left=budgetLeft(),t=weekSum(monday()),all=sums(eng);
-  const todo=HABITS.filter(([id,,n])=>count(w,id)<n&&!(id==='water'?w.water?.[today]>=2000:w[id]?.[today])).map(h=>h[1]);
+  const todo=habits().filter(([id,,n])=>count(w,id)<n&&!(id==='water'?w.water?.[today]>=2000:w[id]?.[today])).map(h=>h[1]);
   const ml=num(w.water?.[today]);
   app.innerHTML=`${ledger.needWizard()?'<p class="card mb-3 text-sm">本月還沒分配薪水，到「帳本」按發薪精靈。</p>':''}
   <h2 class="mb-2">${new Date().toLocaleDateString('zh-TW',{month:'long',day:'numeric',weekday:'short'})}</h2>
@@ -95,11 +120,11 @@ function render(){
   <div class="grid lg:grid-cols-2 gap-3 items-start">
   <section class="card"><h2 class="font-bold">本週習慣</h2>
    <div class="flex gap-2 my-2 items-center text-sm"><span class="grow">今天喝水 ${ml}cc</span>${[250,500,-250].map(v=>`<button class="g" data-ml="${v}">${v>0?'+':''}${v}</button>`).join('')}</div>
-   <div class="grid grid-cols-2 gap-2">${HABITS.map(([id,name,n,a])=>`<div class="g !p-2 ${(id==='water'?w.water?.[today]>=2000:w[id]?.[today])?'on':''}"><div class="text-sm font-bold">${name}</div><small>${count(w,id)}/${n}　${w.paid?.[id]?'已領':'達標'} $${a}</small><div class="grid grid-cols-7 gap-px mt-1">${[...'一二三四五六日'].map((d,i)=>`<button class="rounded text-xs py-1 ${(id==='water'?w.water?.[i]>=2000:w[id]?.[i])?'bg-[#7F9F89]':'bg-white'}" data-h="${id}" data-i="${i}" ${i>today?'disabled style="opacity:.35"':''}>${d}</button>`).join('')}</div></div>`).join('')}</div>
+   <div class="grid grid-cols-2 gap-2">${habits().map(([id,name,n,a])=>`<div class="g !p-2 ${(id==='water'?w.water?.[today]>=2000:w[id]?.[today])?'on':''}"><div class="text-sm font-bold">${name}</div><small>本週 ${count(w,id)} 天・目標 ${n}${w.paid?.[id]?' ✓ 已領':'・達標'} $${a}</small><div class="grid grid-cols-7 gap-px mt-1">${[...'一二三四五六日'].map((d,i)=>`<button class="rounded text-xs py-1 ${(id==='water'?w.water?.[i]>=2000:w[id]?.[i])?'bg-[#7F9F89]':'bg-white'}" data-h="${id}" data-i="${i}" ${i>today?'disabled style="opacity:.35"':''}>${d}</button>`).join('')}</div></div>`).join('')}</div>
    <button id="cool" class="g w-full mt-2 ${w.cool===ymd()?'on':''}">${w.cool===ymd()?'已記下隔日娛樂冷卻券（點一下取消）':'晚睡了，記一張隔日娛樂冷卻券'}</button>
   </section>
   <section class="card"><h2 class="font-bold">FUNDAY ${lit(t)?'💡 本週亮燈':''}</h2>
-   <p class="text-sm my-2">本週課程 ${t.c}/${S.wCourse} 堂，自學 ${t.s}/${S.wSelf} 分<br>連續 ${streak()} 週。累積課程 ${num(S.courseInit)+all.c}，自學 ${num(S.selfInit)+all.s}</p>
+   <p class="text-sm my-2">本週課程 ${t.c}/${S.wCourse} 堂，自學 ${t.s}/${S.wSelf} 分<br>連續 ${streak()} 週。<br><small>${[['課程',debt().c,'堂'],['自學',debt().s,'分']].map(([n,v,u])=>v>0?`${n}待補 ${v} ${u}`:v<0?`${n}預修 ${-v} ${u}`:`${n}無待補`).join('・')}</small> <button id="debtBtn" class="g text-xs">調整</button><br>累積課程 ${num(S.courseInit)+all.c}，自學 ${num(S.selfInit)+all.s}</p>
    <div class="grid grid-cols-5 gap-1 text-sm">${['課程','朗讀','驗收','會話','寫作'].map(x=>`<button class="g" data-eng="${x}">${x}+1</button>`).join('')}</div>
    ${[...eng].sort((a,b)=>b.ts-a.ts).slice(0,6).map(r=>`<div class="flex justify-between text-sm py-1 border-t mt-1"><span>${esc(r.date)} ${esc(r.tag)}</span><button data-undo="${esc(r.id)}">刪除</button></div>`).join('')}
   </section></div>`;
@@ -117,12 +142,14 @@ const options=a=>a.map(x=>`<option>${x}</option>`).join('');
 $('#add').onclick=()=>ledger.form('out');
 $('#openSet').onclick=()=>{
   if(!path)return;
-  const p=plan(),keys={fanInit:'追星小金庫初始餘額（勿重複包含本週在此補打的獎金）',courseInit:'FUNDAY 初始累積課程堂數',selfInit:'FUNDAY 初始累積自學分數',streakInit:'本週以前已連續週數',classTotal:'英文課總剩餘期數（含已在本系統轉出的）',wCourse:'每週課程目標',wSelf:'每週自學目標'};
+  const p=plan(),keys={fanInit:'追星小金庫初始餘額（勿重複包含本週在此補打的獎金）',courseInit:'FUNDAY 初始累積課程堂數',selfInit:'FUNDAY 初始累積自學分數',streakInit:'本週以前已連續週數',classTotal:'英文課總剩餘期數（含已在本系統轉出的）',wCourse:'每週課程目標',wSelf:'每週自學目標',...HKEYS};
   dialog(`<b>初始值與目標</b>${Object.entries(keys).map(([k,l])=>field(k,l,S[k])).join('')}${field('salaryStart','薪水自動入帳開始月份',S.salaryStart,'month')}<b>每月分配</b>${field('from','從哪個月生效',ymd().slice(0,7),'month')}${Object.entries(PLAN_L).map(([k,l])=>field(k,l,p[k])).join('')}`,f=>{
     const next={...S,plans:{...S.plans}};
     Object.keys(keys).forEach(k=>next[k]=num(f[k]));
     if(next.streakInit!==S.streakInit||!S.streakWeek)next.streakWeek=ymd(monday());
     next.salaryStart=f.salaryStart;
+    // 改目標只從本週起生效，之前的週次照舊目標計算
+    if(next.wCourse!==S.wCourse||next.wSelf!==S.wSelf)next.fTargets={'0000':[S.wCourse,S.wSelf],...S.fTargets,[ymd(monday())]:[next.wCourse,next.wSelf]};
     next.plans[f.from]=Object.fromEntries(Object.keys(PLAN).map(k=>[k,num(f[k])]));
     S=next;set('habits','settings',next);
   });
@@ -133,6 +160,7 @@ document.addEventListener('click',e=>{
   if(d.tab){tab=d.tab;render()}
   if(d.h)habit(d.h,d.i,d.h==='water'?(wk().water?.[d.i]>=2000?0:2000):(wk()[d.h]?.[d.i]?0:1));
   if(d.ml)habit('water',today,Math.max(0,num(wk().water?.[today])+num(d.ml)));
+  if(b.id==='debtBtn')editDebt();
   if(b.id==='cool'){const k=ymd(monday());set('habit_logs',k,{...wk(),cool:wk().cool===ymd()?'':ymd()})}
   if(d.eng){const id=crypto.randomUUID();set('english_logs',id,{date:ymd(),ts:Date.now(),tag:d.eng,course:d.eng==='課程'?1:0,self:d.eng==='課程'?0:1})}
   if(d.undo&&confirm('刪除這筆打卡？'))del('english_logs',d.undo);

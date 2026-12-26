@@ -70,7 +70,7 @@ function post(op){
   }else{add('pool','dca_'+a,-amt);add('pool','fund_'+a,amt);note=`${op.ticker} 未成交，預算轉低接池`}
   const b=C.batch();
   if(ref)b.set(C.ref(ref[0],id),{...ref[1],txId:id,timestamp:{seconds:Math.floor(Date.now()/1000)}});
-  b.set(C.ref('fund_transactions',id),{live:true,ts:op.ts||Date.now(),type:op.kind,note,amount:fx?Math.ceil(amt-1e-6):amt,moves,ref:ref?.[0]||'',...(fx?{fx}:{})});
+  b.set(C.ref('fund_transactions',id),{live:true,ts:op.ts||Date.now(),type:op.kind,note,amount:fx?Math.ceil(amt-1e-6):amt,moves,ref:ref?.[0]||'',...(fx?{fx}:{}),...(op.dcaId?{dcaId:op.dcaId,month:op.month}:{})});
   b.commit().catch(e=>alert('入帳失敗：'+e.code));return true;
 }
 function submit(op){
@@ -127,11 +127,24 @@ export function stats(){
   Object.entries(POOL).forEach(([t,l])=>top.push([l+'池',sum(Object.keys(BROKER),b=>poolBal(t+'_'+b))]));
   return {assets:top,dividends:D.dividends};
 }
+const thisMonth=()=>C.ymd().slice(0,7);
+const done=x=>live().some(t=>t.dcaId===x.id&&t.month===thisMonth());
 function calendar(){
   const now=new Date(),y=now.getFullYear(),mo=now.getMonth(),blank=(new Date(y,mo,1).getDay()+6)%7,days=new Date(y,mo+1,0).getDate();
   return `<div class="grid grid-cols-7 gap-1 my-2 text-center text-xs">${[...'一二三四五六日'].map(d=>`<small>${d}</small>`).join('')}${'<i></i>'.repeat(blank)}${Array.from({length:days},(_,i)=>{
-    const list=D.dca_settings.filter(x=>n(x.day)===i+1);
-    return `<div class="rounded-md py-1 ${list.length?'on':''}">${i+1}<div style="font-size:10px">${list.map(x=>C.esc(x.ticker)).join('<br>')}</div></div>`}).join('')}</div>`;
+    const list=D.dca_settings.filter(x=>n(x.day)===i+1),one=list.length===1;
+    return `<div class="rounded-md py-1 ${list.length?'on cursor-pointer':''}" ${one?`data-v="settle" data-id="${C.esc(list[0].id)}"`:''}>${i+1}${list.map(x=>`<button class="block w-full ${one?'':'underline'}" style="font-size:11px" ${one?'':`data-v="settle" data-id="${C.esc(x.id)}"`}>${done(x)?'✓ ':''}${C.esc(x.ticker)}</button>`).join('')}</div>`}).join('')}</div><small>點格子登記；一天有多檔時點代號。✓＝本月已登記</small>`;
+}
+function settle(x){
+  if(done(x))return alert(`${x.ticker} 這期本月已登記。要改的話，請到「最近流水」撤銷後重登。`);
+  const month=thisMonth(),box=(k,l)=>`<label class="block text-sm">${l}<input name="${k}" type="number" step="any" min="0"></label>`;
+  C.dialog(`<b>定期定額 ${n(x.day)} 日　${C.esc(x.ticker)}</b><p class="text-sm">計畫金額 ${C.money(n(x.amount))}，扣定期定額池</p>${pick('result','結果',{ok:'✅ 成交',miss:'❌ 未成交（預算轉低接池）'})}${pick('broker','交易帳戶',BROKER,x.account)}${box('shares','實際股數')}${box('price','實際均價')}${box('total','實際扣款台幣（美股填這格；有填以此為準）')}<label class="block text-sm">成交日期<input name="date" type="date" value="${month}-${String(Math.min(n(x.day),28)).padStart(2,'0')}" required></label>`,f=>{
+    const base={broker:f.broker,ticker:x.ticker,date:f.date,dcaId:x.id,month};
+    if(f.result==='miss')return submit({...base,kind:'miss',amount:n(x.amount)});
+    const amount=n(f.total)||Math.ceil(n(f.shares)*n(f.price)-1e-6);
+    if(n(f.shares)<=0||amount<=0)return alert('請填股數，以及均價或扣款台幣');
+    submit({...base,kind:'buy',pool:'dca',shares:n(f.shares),amount});
+  });
 }
 export function render(el){
   const m=C.money,e=C.esc,banks=Object.keys(BANK),bal=Object.fromEntries(banks.map(b=>[b,bankBal(b)]));
@@ -148,7 +161,7 @@ export function render(el){
   ${card('帳戶',banks.map(b=>row(`${BANK[b]} <b>${m(bal[b])}</b>${BROKER[b]?`<br><small>${Object.entries(POOL).map(([t,l])=>l+' '+m(poolBal(t+'_'+b))).join('、')}</small>`:''}${bal[b]<locked(b)?'<br><small class="text-red-700">餘額低於資金池，投資款被動用了</small>':''}`,btn('bank','對帳',b))).join(''))}
   ${card('外幣持有',fxHold().map(h=>row(`${BROKER[h.bank]} ${CUR[h.cur]} <b>${Math.floor(h.qty).toLocaleString()}</b>`,`成本 ${m(Math.ceil(h.cost-1e-6))}<br>均價匯率 ${(h.cost/h.qty).toFixed(3)}`)).join('')||'按上方「外幣」新增。')}
   ${card('持股（均價／折抵股息後）',holdings().map(h=>row(`${e(h.ticker)} ${BROKER[h.account]}　${+h.shares.toFixed(5)} 股`,`${(h.cost/h.shares).toFixed(2)}／${(Math.max(0,h.cost-h.div)/h.shares).toFixed(2)}`)).join('')||'匯入備份或買進後顯示。')}
-  ${card('定期定額　'+m(sum(D.dca_settings,x=>x.amount))+'／月',btn('dca','新增')+calendar()+[...D.dca_settings].sort((a,b)=>a.day-b.day).map(x=>row(`${n(x.day)} 號 ${e(x.ticker)} ${BROKER[x.account]||'未指定券商'}<br>${m(n(x.amount))}`,(x.account?btn('hit','成交',x.id)+btn('miss','未成交',x.id):'')+btn('dca','改',x.id)+btn('rm','刪',x.id))).join(''))}
+  ${card('定期定額　'+m(sum(D.dca_settings,x=>x.amount))+'／月',btn('dca','新增')+calendar()+[...D.dca_settings].sort((a,b)=>a.day-b.day).map(x=>row(`${n(x.day)} 號 ${e(x.ticker)} ${BROKER[x.account]||'未指定券商'}<br>${m(n(x.amount))}`,btn('settle',done(x)?'✓ 已登記':'登記',x.id)+btn('dca','改',x.id)+btn('rm','刪',x.id))).join(''))}
   ${card('預扣支出',btn('hold','新增')+D.withheld_expenses.map(x=>row(`${e(x.item)} ${m(n(x.amount))}`,btn('paid','移除',x.id))).join(''))}
   ${card('最近流水',[...D.fund_transactions].sort((a,b)=>(b.ts||b.timestamp?.seconds*1000||0)-(a.ts||a.timestamp?.seconds*1000||0)).slice(0,20).map(t=>row(e(t.note),m(n(t.amount))+(t.live?' '+(t.fx?btn('fxedit','改',t.id):'')+btn('undo','撤銷',t.id):''))).join(''))}
   ${card('匯入小金庫備份','<input type="file" id="vfile" accept=".json">')}</div>`;
@@ -159,10 +172,9 @@ document.addEventListener('click',ev=>{
   const {v,id}=t.dataset,x=D.dca_settings.find(d=>d.id===id);
   if(['buy','sell','div','move'].includes(v))form(v);
   if(v==='dca')dca(x);
+  if(v==='settle'&&x)settle(x);
   if(v==='fx')fxForm();
   if(v==='fxedit')fxForm(D.fund_transactions.find(d=>d.id===id));
-  if(v==='hit')form('buy',{broker:x.account,ticker:x.ticker,pool:'dca',amount:x.amount});
-  if(v==='miss'&&confirm('本期未成交，預算轉到低接池？'))submit({kind:'miss',broker:x.account,ticker:x.ticker,amount:x.amount});
   if(v==='rm'&&confirm('刪除這筆約定？'))C.del('dca_settings',id);
   if(v==='bank')C.dialog(`<b>${BANK[id]}對帳</b>${num('balance','網銀目前餘額',Math.round(bankBal(id)))}`,f=>C.set('bank_balances',id,{bankName:BANK[id],balance:n(f.balance),at:Date.now()}));
   if(v==='hold')C.dialog(`<b>預扣支出</b><input name="item" placeholder="項目" required>${num('amount','金額')}`,f=>C.set('withheld_expenses',crypto.randomUUID(),{item:f.item,amount:n(f.amount)}));
