@@ -125,57 +125,13 @@ function preview(j){
 }
 
 export function stats(){
-  const assets=holdings().map(h=>[h.ticker,h.cost]).sort((a,b)=>b[1]-a[1]);
-  const top=assets.slice(0,8),rest=sum(assets.slice(8),a=>a[1]);
-  if(rest)top.push(['其他股票',rest]);
-  Object.entries(POOL).forEach(([t,l])=>top.push([l+'池',sum(Object.keys(BROKER),b=>poolBal(t+'_'+b))]));
-  return {assets:top,dividends:D.dividends};
+  const list=holdings(),all=list.map(h=>[h.ticker+' '+BROKER[h.account],h.cost]).sort((a,b)=>b[1]-a[1]);
+  const assets=all.slice(0,8),rest=sum(all.slice(8),a=>a[1]);
+  if(rest)assets.push(['其他股票',rest]);
+  const pools=sum(Object.keys(POOL),t=>sum(Object.keys(BROKER),b=>poolBal(t+'_'+b)));
+  return {assets,dividends:D.dividends,cost:sum(list,h=>h.cost),pools,plan:sum(D.dca_settings,x=>x.amount),
+    dca:D.holdings.filter(h=>h.action!=='sell'&&(h.source==='dca'||h.deductPool?.startsWith('dca')))};
 }
-let sub='pool',who2='all',el0,page=0,q='';
-const tk=v=>String(v||'').replace(/\s/g,'').toUpperCase();
-// 防呆：只提醒，確認後仍可儲存
-function sane({ticker,broker,shares,amount,date,plan}){
-  const price=amount/shares,same=D.holdings.filter(h=>tk(h.ticker)===ticker),w=[];
-  const last=[...same].sort((a,b)=>String(b.date).localeCompare(a.date))[0];
-  if(last&&Math.abs(price/last.purchasePrice-1)>0.3)w.push(`單價 ${price.toFixed(2)} 和上次 ${(+last.purchasePrice).toFixed(2)} 差很多，股數和均價是不是填反了？`);
-  if(!same.length){const like=D.holdings.find(h=>tk(h.ticker).replace(/^0+/,'')===ticker.replace(/^0+/,''));w.push(`沒有 ${ticker} 的紀錄${like?`，是不是 ${tk(like.ticker)}？`:'，請確認代號'}`)}
-  if(same.some(h=>h.date===date&&(h.account||'yushan')===broker&&Math.abs(h.shares)===shares&&Math.abs(h.purchasePrice-price)<0.01))w.push('同一天已有一筆相同的紀錄，是否重複登記？');
-  if(plan&&Math.abs(amount/plan-1)>0.2)w.push(`金額 ${C.money(amount)} 和計畫 ${C.money(plan)} 差超過 20%`);
-  return !w.length||confirm(w.join('\n')+'\n\n確定要儲存嗎？');
-}
-document.addEventListener('input',ev=>{
-  const f=ev.target.form,h=f?.querySelector('.hint');if(!h)return;
-  const q=n(f.shares?.value),p=n(f.price?.value),t=n((f.total||f.amount)?.value);
-  h.textContent=q&&(t||p)?(t?`${q} 股，合計 ${C.money(t)}，均價 ${(t/q).toFixed(2)}`:`${q} 股 × ${p} = ${C.money(Math.ceil(q*p-1e-6))}`):'';
-});
-// 一次性修正舊資料
-function fixes(){
-  const out=[],H=D.holdings,set=(h,patch,label)=>out.push({label,run:b=>{const {id,...x}=h;b.set(C.ref('holdings',id),{...x,...patch})}});
-  H.forEach(h=>{
-    const t=tk(h.ticker);
-    if(t==='2330'&&h.account==='cathay'&&h.date==='2026-11-06'&&+h.shares===2040&&+h.purchasePrice===2)set(h,{shares:2,purchasePrice:2040},'11/06 國泰 2330：2,040 股×2 → 2 股×2,040');
-    else if(t==='2454'&&h.ticker!==t)set(h,{ticker:t},'國泰 2454：去掉代號空白');
-    else if(t==='9816'&&(h.account||'yushan')==='yushan'&&+h.shares===2000)set(h,{ticker:'009816'},'玉山 9816 → 009816');
-  });
-  const dup=H.filter(h=>h.ticker==='0050'&&h.date==='2026-12-18'&&+h.shares===48&&+h.purchasePrice===92.6&&(h.account||'yushan')==='yushan');
-  if(dup.length===2&&!D.fund_transactions.some(t=>t.id==='fix-1218'))out.push({label:'12/18 玉山 0050：刪除重複的一筆，$4,445 轉入國泰低接池',run:b=>{b.delete(C.ref('holdings',dup[1].id));b.set(C.ref('fund_transactions','fix-1218'),{live:true,ts:Date.now(),type:'fix',note:'12/18 重複登記退回（國泰低接池）',amount:4445,moves:{bank:{},pool:{fund_cathay:4445}},ref:''})}});
-  return out;
-}
-function applyFix(){
-  const list=fixes();
-  if(!navigator.onLine)return alert('請連線後再修正');
-  if(!confirm('即將修改：\n'+list.map(f=>f.label).join('\n')))return;
-  const b=C.batch();list.forEach(f=>f.run(b));b.commit().catch(e=>alert('修正失敗：'+e.code));
-}
-function editHolding(h){
-  const box=(k,l,v,t='number')=>`<label class="block text-sm">${l}<input name="${k}" type="${t}" step="any" value="${C.esc(v)}" required></label>`;
-  C.dialog(`<b>修改歷史紀錄</b><p class="text-sm">只改持股，不動資金池和銀行餘額。</p>${pick('account','券商',BROKER,h.account||'yushan')}${box('ticker','代號',tk(h.ticker),'text')}${box('date','日期',h.date,'date')}${box('shares','股數',Math.abs(h.shares))}${box('price','單價',h.purchasePrice)}<p class="hint text-sm font-bold"></p>`,f=>{
-    const {id,...x}=h;if(n(f.shares)<=0||n(f.price)<=0)return alert('股數和單價要大於 0');
-    C.set('holdings',id,{...x,account:f.account,ticker:tk(f.ticker),date:f.date,shares:(h.shares<0?-1:1)*n(f.shares),purchasePrice:n(f.price)});
-  });
-}
-const thisMonth=()=>C.ymd().slice(0,7);
-const done=x=>live().some(t=>t.dcaId===x.id&&t.month===thisMonth());
 function calendar(){
   const now=new Date(),y=now.getFullYear(),mo=now.getMonth(),blank=(new Date(y,mo,1).getDay()+6)%7,days=new Date(y,mo+1,0).getDate();
   return `<div class="grid grid-cols-7 gap-1 my-2 text-center text-xs">${[...'一二三四五六日'].map(d=>`<small>${d}</small>`).join('')}${'<i></i>'.repeat(blank)}${Array.from({length:days},(_,i)=>{

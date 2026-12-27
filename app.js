@@ -119,7 +119,7 @@ function render(){
   const app=$('#app');
   if(tab==='ledger'){ledger.render(app);return}
   if(tab==='vault'){vault.render(app);return}
-  if(tab!=='today'){app.innerHTML=heatmap();growth.render(app,growthData());backup.render(app);return}
+  if(tab!=='today'){growth.render(app,{...growthData(),daily:heatmap(),exp,cats:S.cats||[]});return}
   const w=wk(),today=(new Date().getDay()+6)%7,left=budgetLeft(),t=weekSum(monday()),all=sums(eng);
   const todo=habits().filter(([id,,n])=>count(w,id)<n&&!(id==='water'?w.water?.[today]>=2000:w[id]?.[today])).map(h=>h[1]);
   const ml=num(w.water?.[today]);
@@ -153,7 +153,7 @@ $('#add').onclick=()=>ledger.form('out');
 $('#openSet').onclick=()=>{
   if(!path)return;
   const p=plan(),keys={fanInit:'追星小金庫初始餘額（勿重複包含本週在此補打的獎金）',courseInit:'FUNDAY 初始累積課程堂數',selfInit:'FUNDAY 初始累積自學分數',streakInit:'本週以前已連續週數',classTotal:'英文課總剩餘期數（含已在本系統轉出的）',wCourse:'每週課程目標',wSelf:'每週自學目標',...HKEYS};
-  dialog(`<b>初始值與目標</b>${Object.entries(keys).map(([k,l])=>field(k,l,S[k])).join('')}${field('salaryStart','薪水自動入帳開始月份',S.salaryStart,'month')}<b>每月分配</b>${field('from','從哪個月生效',ymd().slice(0,7),'month')}${Object.entries(PLAN_L).map(([k,l])=>field(k,l,p[k])).join('')}`,f=>{
+  dialog(`<button type="button" id="openBk" class="g w-full">備份與還原</button><b>初始值與目標</b>${Object.entries(keys).map(([k,l])=>field(k,l,S[k])).join('')}${field('salaryStart','薪水自動入帳開始月份',S.salaryStart,'month')}<b>每月分配</b>${field('from','從哪個月生效',ymd().slice(0,7),'month')}${Object.entries(PLAN_L).map(([k,l])=>field(k,l,p[k])).join('')}`,f=>{
     const next={...S,plans:{...S.plans}};
     Object.keys(keys).forEach(k=>next[k]=num(f[k]));
     if(next.streakInit!==S.streakInit||!S.streakWeek)next.streakWeek=ymd(monday());
@@ -164,12 +164,21 @@ $('#openSet').onclick=()=>{
     S=next;set('habits','settings',next);
   });
 };
+// 備份與還原放在設定裡，用第二個視窗顯示
+function openBackup(){
+  $('#dlg').close('x');
+  const d=document.createElement('dialog');
+  d.innerHTML='<div></div><button class="g w-full mt-3">關閉</button>';
+  document.body.append(d);backup.render(d.firstChild);
+  d.lastChild.onclick=()=>d.close();d.onclose=()=>d.remove();d.showModal();
+}
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   const d=b.dataset,today=(new Date().getDay()+6)%7;
   if(d.tab){tab=d.tab;render()}
   if(d.h)habit(d.h,d.i,d.h==='water'?(wk().water?.[d.i]>=2000?0:2000):(wk()[d.h]?.[d.i]?0:1));
   if(d.ml)habit('water',today,Math.max(0,num(wk().water?.[today])+num(d.ml)));
+  if(b.id==='openBk')openBackup();
   if(b.id==='debtBtn')editDebt();
   if(b.id==='cool'){const k=ymd(monday());set('habit_logs',k,{...wk(),cool:wk().cool===ymd()?'':ymd()})}
   if(d.eng){const id=crypto.randomUUID();set('english_logs',id,{date:ymd(),ts:Date.now(),tag:d.eng,course:d.eng==='課程'?1:0,self:d.eng==='課程'?0:1})}
