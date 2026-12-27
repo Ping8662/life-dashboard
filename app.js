@@ -13,17 +13,17 @@ const num=v=>Number.isFinite(+v)?+v:0;
 const ymd=(d=new Date())=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 const monday=(d=new Date())=>{const x=new Date(d);x.setHours(12,0,0,0);x.setDate(x.getDate()-(x.getDay()+6)%7);return x};
 const money=n=>'$'+Math.round(n).toLocaleString();
-const HABITS=[['water','喝水 2,000cc',5,100],['english','英單複習',6,100],['book','看書',4,100],['move','運動',2,75]];
+const HABITS=[['water','喝水 2,000cc',5,75],['english','英單複習',6,50],['speak','英會話',5,100],['book','看書',4,75],['move','運動',2,75]];
 const PAY=['國泰 CUBE','中信 UniOpen','中信 LINE Pay','玉山 Unicard','現金'];
 const IN_CATS=['獎金','兼職','投資','禮金','退款','其他'];
 const isIn=e=>e.type==='income';
 const isOut=e=>!e.type; // 領錢（withdraw）不算收入也不算支出
 const CATS=['餐飲','交通','日用','班級','禮物','醫療','五月天','旅遊','奉獻','其他'];
-const habits=()=>HABITS.map(([id,name,n,a])=>[id,name,num(S['n_'+id]??n),num(S['a_'+id]??a)]);
-const HKEYS=Object.fromEntries(HABITS.flatMap(([id,name])=>[['n_'+id,name+'：每週目標次數'],['a_'+id,name+'：達標獎金']]));
+const habits=()=>HABITS.map(([id,name,n,a])=>[id,name,num(S['n_'+id]??n),num(S['amt_'+id]??a)]);
+const HKEYS=Object.fromEntries(HABITS.flatMap(([id,name])=>[['n_'+id,name+'：每週目標次數'],['amt_'+id,name+'：達標獎金']]));
 const PLAN={salary:53000,dca:30000,low:3000,class:5400,fan:2000};
 const PLAN_L={salary:'薪水',dca:'定期定額保留',low:'低接保留',class:'英文課',fan:'追星底薪'};
-const BASE={n_water:5,a_water:100,n_english:6,a_english:100,n_book:4,a_book:100,n_move:2,a_move:75,fStart:'2026-12-21',adj:{},courseDebt:0,selfDebt:0,fTargets:{},fanInit:0,courseInit:0,selfInit:0,streakInit:0,streakWeek:'',salaryStart:'2027-01',salaryPosted:'',classTotal:13,reserveUsed:0,pay:{},wCourse:8,wSelf:24,plans:{}};
+const BASE={n_water:5,amt_water:75,n_english:6,amt_english:50,n_speak:5,amt_speak:100,n_book:4,amt_book:75,n_move:2,amt_move:75,fStart:'2026-12-21',adj:{},courseDebt:0,selfDebt:0,fTargets:{},fanInit:0,courseInit:0,selfInit:0,streakInit:0,streakWeek:'',salaryStart:'2027-01',salaryPosted:'',classTotal:13,reserveUsed:0,pay:{},wCourse:8,wSelf:24,plans:{}};
 let S={...BASE},logs={},eng=[],exp=[],tab='today',db,path,pending={};
 
 const set=(col,id,data)=>setDoc(doc(db,path,col,id),col==='daily_expenses'?{ts:Date.now(),...data}:data).catch(e=>alert('寫入失敗：'+e.code));
@@ -89,7 +89,9 @@ function habit(id,day,value){
   (w[id]??={})[day]=value; w.paid??={};
   const h=habits().find(x=>x[0]===id);
   (w.t??={})[id]=h[2];
-  if(count(w,id)>=h[2]) w.paid[id]??={d:ymd(),a:h[3]}; else delete w.paid[id];
+  const pay=(key,need,a)=>{if(count(w,id)>=need)w.paid[key]??={d:ymd(),a};else delete w.paid[key]};
+  if(id==='speak'){const half=Math.floor(h[3]/2);pay('speak_half',Math.min(3,h[2]),half);pay(id,h[2],h[3]-half)}
+  else pay(id,h[2],h[3]);
   logs[key]=w; set('habit_logs',key,w); render();
 }
 
@@ -128,7 +130,7 @@ function render(){
   <div class="grid lg:grid-cols-2 gap-3 items-start">
   <section class="card"><h2 class="font-bold">本週習慣</h2>
    <div class="flex gap-2 my-2 items-center text-sm"><span class="grow">今天喝水 ${ml}cc</span>${[250,500,-250].map(v=>`<button class="g" data-ml="${v}">${v>0?'+':''}${v}</button>`).join('')}</div>
-   <div class="grid grid-cols-2 gap-2">${habits().map(([id,name,n,a])=>`<div class="g !p-2 ${(id==='water'?w.water?.[today]>=2000:w[id]?.[today])?'on':''}"><div class="text-sm font-bold">${name}</div><small>本週 ${count(w,id)} 天・目標 ${n}${w.paid?.[id]?' ✓ 已領':'・達標'} $${a}</small><div class="grid grid-cols-7 gap-px mt-1">${[...'一二三四五六日'].map((d,i)=>`<button class="rounded text-xs py-1 ${(id==='water'?w.water?.[i]>=2000:w[id]?.[i])?'bg-[#7F9F89]':'bg-white'}" data-h="${id}" data-i="${i}" ${i>today?'disabled style="opacity:.35"':''}>${d}</button>`).join('')}</div></div>`).join('')}</div>
+   <div class="grid grid-cols-2 gap-2">${habits().map(([id,name,n,a])=>`<div class="g !p-2 ${(id==='water'?w.water?.[today]>=2000:w[id]?.[today])?'on':''}"><div class="text-sm font-bold">${name}</div><small>本週 ${count(w,id)} 天・目標 ${n}${id==='speak'?`・3 天先領 $${Math.floor(a/2)}，已領 $${(w.paid?.speak_half?.a||0)+(w.paid?.speak?.a||0)}／$${a}`:`${w.paid?.[id]?' ✓ 已領':'・達標'} $${a}`}</small><div class="grid grid-cols-7 gap-px mt-1">${[...'一二三四五六日'].map((d,i)=>`<button class="rounded text-xs py-1 ${(id==='water'?w.water?.[i]>=2000:w[id]?.[i])?'bg-[#7F9F89]':'bg-white'}" data-h="${id}" data-i="${i}" ${i>today?'disabled style="opacity:.35"':''}>${d}</button>`).join('')}</div></div>`).join('')}</div>
    <button id="cool" class="g w-full mt-2 ${w.cool===ymd()?'on':''}">${w.cool===ymd()?'已記下隔日娛樂冷卻券（點一下取消）':'晚睡了，記一張隔日娛樂冷卻券'}</button>
   </section>
   <section class="card"><h2 class="font-bold">FUNDAY ${lit(t)?'💡 本週亮燈':''}</h2>
