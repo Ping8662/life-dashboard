@@ -112,6 +112,14 @@ function growthData(){
   const funday=keys.map(k=>{const t=weekSum(new Date(k+'T12:00'));return {week:k,...t,lit:lit(t,k)}});
   return {stats:vault.stats,weeks,funday,esc,money};
 }
+// 記下每次加的量，「復原」取消上一次
+function water(day,v){
+  const key=ymd(monday()),w=wk(key),list=[...(w.waterLog?.[day]||[])];
+  const add=v==='undo'?-num(list.pop()):num(v);if(!add)return;
+  if(v!=='undo')list.push(add);
+  logs[key]={...w,waterLog:{...w.waterLog,[day]:list}};
+  habit('water',day,Math.max(0,num(w.water?.[day])+add));
+}
 function render(){
   if(!path)return;
   document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
@@ -129,7 +137,7 @@ function render(){
   ${new Date().getHours()>=20&&todo.length?`<p class="card mb-3 text-sm">今天還沒做：${todo.join('、')}</p>`:''}
   <div class="grid lg:grid-cols-2 gap-3 items-start">
   <section class="card"><h2 class="font-bold">本週習慣</h2>
-   <div class="flex gap-2 my-2 items-center text-sm"><span class="grow">今天喝水 ${ml}cc</span>${[250,500,-250].map(v=>`<button class="g" data-ml="${v}">${v>0?'+':''}${v}</button>`).join('')}</div>
+   <div class="text-sm mt-2">今天喝水 ${ml}cc</div><div class="grid grid-cols-4 gap-1 my-2 text-sm">${[250,500,700].map(v=>`<button class="g" data-ml="${v}">+${v}</button>`).join('')}<button class="g" data-ml="undo">復原</button></div>
    <div class="grid grid-cols-2 gap-2">${habits().map(([id,name,n,a])=>`<div class="g !p-2 ${(id==='water'?w.water?.[today]>=2000:w[id]?.[today])?'on':''}"><div class="text-sm font-bold">${name}</div><small>本週 ${count(w,id)} 天・目標 ${n}${id==='speak'?`・3 天先領 $${Math.floor(a/2)}，已領 $${(w.paid?.speak_half?.a||0)+(w.paid?.speak?.a||0)}／$${a}`:`${w.paid?.[id]?' ✓ 已領':'・達標'} $${a}`}</small><div class="grid grid-cols-7 gap-px mt-1">${[...'一二三四五六日'].map((d,i)=>`<button class="rounded text-xs py-1 ${(id==='water'?w.water?.[i]>=2000:w[id]?.[i])?'bg-[#7F9F89]':'bg-white'}" data-h="${id}" data-i="${i}" ${i>today?'disabled style="opacity:.35"':''}>${d}</button>`).join('')}</div></div>`).join('')}</div>
    <button id="cool" class="g w-full mt-2 ${w.cool===ymd()?'on':''}">${w.cool===ymd()?'已記下隔日娛樂冷卻券（點一下取消）':'晚睡了，記一張隔日娛樂冷卻券'}</button>
   </section>
@@ -177,7 +185,7 @@ document.addEventListener('click',e=>{
   const d=b.dataset,today=(new Date().getDay()+6)%7;
   if(d.tab){tab=d.tab;render()}
   if(d.h)habit(d.h,d.i,d.h==='water'?(wk().water?.[d.i]>=2000?0:2000):(wk()[d.h]?.[d.i]?0:1));
-  if(d.ml)habit('water',today,Math.max(0,num(wk().water?.[today])+num(d.ml)));
+  if(d.ml)water(today,d.ml);
   if(b.id==='openBk')openBackup();
   if(b.id==='debtBtn')editDebt();
   if(b.id==='cool'){const k=ymd(monday());set('habit_logs',k,{...wk(),cool:wk().cool===ymd()?'':ymd()})}

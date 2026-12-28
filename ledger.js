@@ -1,5 +1,6 @@
 // 第 3 階段：帳本、項目預算、薪水入帳、發薪精靈、英文課
 let C;
+import {openPad} from './keypad.js';
 export function init(ctx){C=ctx}
 const n=v=>Number.isFinite(+v)?+v:0,sum=a=>a.reduce((t,x)=>t+n(x),0);
 const IN=['薪水','獎金','兼職','投資','禮金','退款','其他'],ACC=['中國信託','國泰','玉山'];
@@ -28,6 +29,7 @@ const inp=(k,l,v,type='number')=>`<label class="block text-sm">${l}<input name="
 
 export function form(kind,old){
   const o=old||{},k=kind||(o.type==='income'?'in':o.type==='withdraw'?'cash':o.type==='fixed'?'fixed':'out');
+  if(k==='out')return openPad(C,cats(),old);
   const extra={
     out:()=>sel('cat','項目',cats().map(c=>c.name),o.cat)+sel('pay','支付方式',PAY,o.pay)+`<label class="text-sm"><input type="checkbox" name="fan" ${o.fan?'checked':''}> 從追星小金庫扣</label>`,
     in:()=>sel('cat','類別',IN,o.cat||'獎金')+sel('pay','存入',[...ACC,'現金'],o.pay)+`<label class="block text-sm">用途<select name="to"><option value="">只記錄</option><option value="budget" ${o.budget?'selected':''}>加進本月生活預算</option><option value="fan" ${o.fan?'selected':''}>存進追星小金庫</option></select></label>`,
