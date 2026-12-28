@@ -1,6 +1,8 @@
 // 支出記帳頁：小計算機、項目與支付按鈕、備註建議
-const PAY=['國泰 CUBE','中信 UniOpen','中信 LINE Pay','玉山 Unicard','現金'];
-const ICON={餐飲:'🍱',交通:'🚌',日用:'🧴',班級:'🏫',禮物:'🎁',醫療:'💊',五月天:'🎵',旅遊:'✈️',奉獻:'🙏',通信:'📱',教育:'🎓',娛樂:'🎬',禮金:'🧧',其他:'📦'};
+const PAY=['國泰','中國信託','玉山','現金'];
+// 舊紀錄裡的卡名歸到同一家銀行
+const bankOf=p=>String(p||'').startsWith('國泰')?'國泰':String(p||'').startsWith('中')?'中國信託':String(p||'').startsWith('玉山')?'玉山':p;
+const ICON={餐飲:'🍱',交通:'🚌',日用:'🧴',班級:'🏫',禮物:'🎁',醫療:'💊',五月天:'🎵',旅遊:'✈️',奉獻:'🍇',通信:'📱',教育:'🎓',娛樂:'🎬',禮金:'🧧',其他:'📦'};
 
 // 只處理數字與 + − × ÷，先乘除後加減；結尾多的符號忽略
 export function calc(expr){
@@ -16,9 +18,9 @@ export function calc(expr){
 
 export function openPad(C,cats,old){
   const esc=C.esc,past=()=>C.exp().filter(e=>!e.type).sort((a,b)=>(b.ts||0)-(a.ts||0));
-  const lastPay=c=>past().find(e=>e.cat===c)?.pay||PAY[0];
+  const lastPay=c=>bankOf(past().find(e=>e.cat===c)?.pay)||PAY[0];
   const first=old?.cat||cats[0]?.name||'其他';
-  const s={cat:first,pay:old?.pay||lastPay(first),fan:!!old?.fan,note:old?.note||'',date:old?.date||C.ymd(),expr:old?String(old.amount):''};
+  const s={cat:first,pay:bankOf(old?.pay)||lastPay(first),fan:!!old?.fan,note:old?.note||'',date:old?.date||C.ymd(),expr:old?String(old.amount):''};
   const d=document.createElement('dialog');d.id='kp';
   d.style.cssText='width:min(100vw,430px);max-height:100dvh;margin:auto';
   document.body.append(d);
@@ -29,8 +31,8 @@ export function openPad(C,cats,old){
     const seen=new Set(),tips=past().filter(e=>e.cat===s.cat&&e.note&&!seen.has(e.note)&&seen.add(e.note)).slice(0,3);
     d.innerHTML=`<div class="flex justify-between items-center mb-2">${btn('close','','✕')}<b>${old?'修改支出':'支出'}</b><input id="kd" type="date" value="${s.date}" style="width:auto"></div>
     <div class="rounded-2xl p-3 text-right mb-2 num" style="background:#E5DBCE"><div id="kx" class="break-all"></div><div id="kt" class="text-4xl font-bold"></div></div>
-    <div class="grid grid-cols-4 gap-1 overflow-y-auto" style="max-height:6.5rem">${names.map(x=>btn('cat',x,`${ICON[x]||'🏷️'} ${esc(x)}`,x===s.cat)).join('')}</div>
-    <div class="grid grid-cols-3 gap-1 mt-2 text-sm">${PAY.map(p=>btn('pay',p,p,p===s.pay)).join('')}${btn('fan','','追星金庫扣',s.fan)}</div>
+    <div class="grid grid-cols-4 gap-1 overflow-y-auto" style="max-height:8rem">${names.map(x=>btn('cat',x,`${ICON[x]||'🏷️'} ${esc(x)}`,x===s.cat,`height:2.5rem;white-space:nowrap;overflow:hidden;font-size:${x.length>3?'.65rem':x.length>2?'.72rem':'.85rem'}`)).join('')}</div>
+    <div class="grid grid-cols-3 gap-1 mt-2 text-sm">${PAY.map(p=>btn('pay',p,p==='中國信託'?'中信':p,p===s.pay,'height:2.5rem')).join('')}${btn('fan','','追星金庫扣',s.fan,'height:2.5rem;grid-column:span 2')}</div>
     <input id="kn" class="mt-2" placeholder="備註（可不填）" value="${esc(s.note)}">
     <div class="flex flex-wrap gap-1 mt-1 text-xs">${tips.map(e=>btn('tip',e.id,esc(e.note))).join('')}</div>
     <div class="grid grid-cols-4 gap-1 mt-2 num text-2xl">${['7','8','9','÷','4','5','6','×','1','2','3','−','.','0','⌫','+'].map(k=>btn('key',k,k,false,/[÷×−+]/.test(k)?'background:#EFEBE2':'')).join('')}</div>
@@ -62,7 +64,7 @@ export function openPad(C,cats,old){
     if(k==='cat'){s.cat=val;s.pay=lastPay(val)}
     if(k==='pay')s.pay=val;
     if(k==='fan')s.fan=!s.fan;
-    if(k==='tip'){const e=past().find(e=>e.id===val);if(e){s.note=e.note;s.pay=e.pay}}
+    if(k==='tip'){const e=past().find(e=>e.id===val);if(e){s.note=e.note;s.pay=bankOf(e.pay)}}
     draw();
   };
   d.oninput=ev=>{if(ev.target.id==='kn')s.note=ev.target.value;if(ev.target.id==='kd')s.date=ev.target.value};
