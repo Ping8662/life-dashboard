@@ -138,7 +138,7 @@ function render(){
   <div class="grid lg:grid-cols-2 gap-3 items-start">
   <section class="card"><h2 class="font-bold">本週習慣</h2>
    <div class="text-sm mt-2">今天喝水 ${ml}cc</div><div class="grid grid-cols-4 gap-1 my-2 text-sm">${[250,500,700].map(v=>`<button class="g" data-ml="${v}">+${v}</button>`).join('')}<button class="g" data-ml="undo">復原</button></div>
-   <div class="grid grid-cols-2 gap-2">${habits().map(([id,name,n,a])=>`<div class="g !p-2 ${(id==='water'?w.water?.[today]>=2000:w[id]?.[today])?'on':''}"><div class="text-sm font-bold">${name}</div><small>本週 ${count(w,id)} 天・目標 ${n}${id==='speak'?`・3 天先領 $${Math.floor(a/2)}，已領 $${(w.paid?.speak_half?.a||0)+(w.paid?.speak?.a||0)}／$${a}`:`${w.paid?.[id]?' ✓ 已領':'・達標'} $${a}`}</small><div class="grid grid-cols-7 gap-px mt-1">${[...'一二三四五六日'].map((d,i)=>`<button class="rounded text-xs py-1 ${(id==='water'?w.water?.[i]>=2000:w[id]?.[i])?'bg-[#7F9F89]':'bg-white'}" data-h="${id}" data-i="${i}" ${i>today?'disabled style="opacity:.35"':''}>${d}</button>`).join('')}</div></div>`).join('')}</div>
+   <div class="grid grid-cols-2 gap-2">${habits().map(([id,name,n,a])=>`<div ${id==='water'?'':`data-card="${id}"`} class="g !p-2 select-none ${id==='water'?'':'cursor-pointer'} ${(id==='water'?w.water?.[today]>=2000:w[id]?.[today])?'on':''}"><div class="text-sm font-bold">${name}</div><small>本週 ${count(w,id)} 天・目標 ${n}${id==='speak'?`<br>3 天 $${Math.floor(a/2)}・${n} 天共 $${a}${w.paid?.speak?' ✓ 已領':w.paid?.speak_half?' ✓ 已領一半':''}`:`${w.paid?.[id]?' ✓ 已領':'・達標'} $${a}`}</small><div class="grid grid-cols-7 gap-px mt-1">${[...'一二三四五六日'].map((d,i)=>`<button class="rounded text-xs py-2 ${(id==='water'?w.water?.[i]>=2000:w[id]?.[i])?'bg-[#7F9F89]':'bg-white'}" data-h="${id}" data-i="${i}" ${i>today?'disabled style="opacity:.35"':''}>${d}</button>`).join('')}</div></div>`).join('')}</div>
    <button id="cool" class="g w-full mt-2 ${w.cool===ymd()?'on':''}">${w.cool===ymd()?'已記下隔日娛樂冷卻券（點一下取消）':'晚睡了，記一張隔日娛樂冷卻券'}</button>
   </section>
   <section class="card"><h2 class="font-bold">FUNDAY ${lit(t)?'💡 本週亮燈':''}</h2>
@@ -181,7 +181,12 @@ function openBackup(){
   d.lastChild.onclick=()=>d.close();d.onclose=()=>d.remove();d.showModal();
 }
 document.addEventListener('click',e=>{
-  const b=e.target.closest('button');if(!b)return;
+  const b=e.target.closest('button');
+  if(!b){ // 點卡片任一處＝切換今天完成
+    const card=e.target.closest('[data-card]');
+    if(card){const i=(new Date().getDay()+6)%7,id=card.dataset.card;habit(id,i,wk()[id]?.[i]?0:1)}
+    return;
+  }
   const d=b.dataset,today=(new Date().getDay()+6)%7;
   if(d.tab){tab=d.tab;render()}
   if(d.h)habit(d.h,d.i,d.h==='water'?(wk().water?.[d.i]>=2000?0:2000):(wk()[d.h]?.[d.i]?0:1));
