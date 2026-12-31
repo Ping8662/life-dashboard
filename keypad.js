@@ -18,9 +18,8 @@ export function calc(expr){
 
 export function openPad(C,cats,old){
   const esc=C.esc,past=()=>C.exp().filter(e=>!e.type).sort((a,b)=>(b.ts||0)-(a.ts||0));
-  const lastPay=c=>bankOf(past().find(e=>e.cat===c)?.pay)||PAY[0];
   const first=old?.cat||cats[0]?.name||'其他';
-  const s={cat:first,pay:bankOf(old?.pay)||lastPay(first),fan:!!old?.fan,note:old?.note||'',date:old?.date||C.ymd(),expr:old?String(old.amount):''};
+  const s={cat:first,pay:bankOf(old?.pay)||'玉山',fan:!!old?.fan,note:old?.note||'',date:old?.date||C.ymd(),expr:old?String(old.amount):''};
   const d=document.createElement('dialog');d.id='kp';
   d.style.cssText='width:min(100vw,430px);max-height:100dvh;margin:auto';
   document.body.append(d);
@@ -61,7 +60,7 @@ export function openPad(C,cats,old){
     if(k==='key')return press(val);
     if(k==='close')return d.close();
     if(k==='done'||k==='again')return save(k==='again');
-    if(k==='cat'){s.cat=val;s.pay=lastPay(val)}
+    if(k==='cat')s.cat=val;
     if(k==='pay')s.pay=val;
     if(k==='fan')s.fan=!s.fan;
     if(k==='tip'){const e=past().find(e=>e.id===val);if(e){s.note=e.note;s.pay=bankOf(e.pay)}}
