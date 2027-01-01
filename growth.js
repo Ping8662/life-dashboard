@@ -14,9 +14,10 @@ export function render(el,a){
   const bar=(labels,sets,extra={})=>({type:'bar',data:{labels,datasets:sets},options:{animation:false,maintainAspectRatio:false,plugins:{legend:{display:sets.length>1}},...extra}});
   const tiles=list=>`<div class="grid grid-cols-3 gap-2 mb-3">${list.map(([l,v])=>`<div class="card !p-3"><small>${l}</small><div class="text-xl font-bold">${v}</div></div>`).join('')}</div>`;
   const grid=body=>`<div class="grid lg:grid-cols-2 gap-3 items-start">${body}</div>`;
-  let html=`<div class="card !p-1 grid grid-cols-3 gap-1 mb-3">${[['day','日常'],['money','帳本'],['invest','投資']].map(([k,l])=>btn('tab',k,l,tab===k)).join('')}</div>`;
+  let html=`<div class="card !p-1 grid grid-cols-4 gap-1 mb-3">${[['day','日常'],['money','帳本'],['invest','投資'],['bingo','賓果']].map(([k,l])=>btn('tab',k,l,tab===k)).join('')}</div>`;
 
-  if(tab==='day'){
+  if(tab==='bingo')html+=a.bingo();
+  else if(tab==='day'){
     const wk=w=>`<div class="flex justify-between py-1 border-t text-sm"><span>${esc(w.week)} 起</span><span>課程 ${w.c}・自學 ${w.s} ${w.lit?'<b class="rounded px-1 on">亮燈</b>':''}</span></div>`;
     html+=grid(`<div>${a.daily}</div><div class="space-y-3">${card('每週達標率',a.weeks.length?chart(bar(a.weeks.map(w=>w.week.slice(5)),[{data:a.weeks.map(w=>w.rate),backgroundColor:'#7F9F89'}],{scales:{y:{beginAtZero:true,max:100}}})):'<small>開始打卡後顯示。</small>')}
     ${card('FUNDAY 週紀錄',a.funday.length?a.funday.slice(0,6).map(wk).join('')+(a.funday.length>6?`<details><summary class="text-sm">看更早的週次</summary>${a.funday.slice(6).map(wk).join('')}</details>`:''):'<small>還沒有打卡紀錄。</small>')}</div>`);

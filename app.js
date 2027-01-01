@@ -6,6 +6,7 @@ import * as vault from "./vault.js";
 import * as ledger from "./ledger.js";
 import * as backup from "./backup.js";
 import * as growth from "./growth.js";
+import * as bingoUI from "./bingo.js";
 
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -24,7 +25,7 @@ const HKEYS=Object.fromEntries(HABITS.flatMap(([id,name])=>[['n_'+id,name+'：�
 const PLAN={salary:53000,dca:30000,low:3000,class:5400,fan:2000};
 const PLAN_L={salary:'薪水',dca:'定期定額保留',low:'低接保留',class:'英文課',fan:'追星底薪'};
 const BASE={n_water:5,amt_water:75,n_english:6,amt_english:50,n_speak:5,amt_speak:100,n_book:4,amt_book:75,n_move:2,amt_move:75,fStart:'2026-12-21',adj:{},courseDebt:0,selfDebt:0,fTargets:{},fanInit:0,courseInit:0,selfInit:0,streakInit:0,streakWeek:'',salaryStart:'2027-01',salaryPosted:'',classTotal:13,reserveUsed:0,pay:{},wCourse:8,wSelf:24,plans:{}};
-let S={...BASE},logs={},eng=[],exp=[],tab='today',db,path,pending={};
+let bingo={},S={...BASE},logs={},eng=[],exp=[],tab='today',db,path,pending={};
 
 const set=(col,id,data)=>setDoc(doc(db,path,col,id),col==='daily_expenses'?{ts:Date.now(),...data}:data).catch(e=>alert('寫入失敗：'+e.code));
 const del=(col,id)=>deleteDoc(doc(db,path,col,id)).catch(e=>alert('刪除失敗：'+e.code));
@@ -32,7 +33,7 @@ const wk=(k=ymd(monday()))=>logs[k]||{};
 const plan=()=>{const m=ymd().slice(0,7),k=Object.keys(S.plans||{}).filter(x=>x<=m).sort().pop();return {...PLAN,...(S.plans||{})[k]}};
 const count=(w,id)=>Object.values(w[id]||{}).filter(v=>id==='water'?v>=2000:v).length;
 const bonuses=()=>Object.values(logs).flatMap(w=>Object.values(w.paid||{}));
-const fanTotal=()=>num(S.fanInit)+Object.values(S.pay||{}).reduce((a,p)=>a+num(p.fan),0)+bonuses().reduce((a,b)=>a+num(b.a),0)+exp.filter(e=>e.fan).reduce((a,e)=>a+(isIn(e)?1:-1)*num(e.amount),0);
+const fanTotal=()=>num(S.fanInit)+bingoUI.fanBonus()+Object.values(S.pay||{}).reduce((a,p)=>a+num(p.fan),0)+bonuses().reduce((a,b)=>a+num(b.a),0)+exp.filter(e=>e.fan).reduce((a,e)=>a+(isIn(e)?1:-1)*num(e.amount),0);
 function budgetLeft(){
   const m=ymd().slice(0,7),p=S.pay?.[m]||plan();
   const cat=(S.cats||[]).reduce((a,c)=>a+num(c.budget),0); // 有設項目預算就以合計為每月生活預算
@@ -127,7 +128,7 @@ function render(){
   const app=$('#app');
   if(tab==='ledger'){ledger.render(app);return}
   if(tab==='vault'){vault.render(app);return}
-  if(tab!=='today'){growth.render(app,{...growthData(),daily:heatmap(),exp,cats:S.cats||[]});return}
+  if(tab!=='today'){growth.render(app,{...growthData(),daily:heatmap(),bingo:bingoUI.html,exp,cats:S.cats||[]});return}
   const w=wk(),today=(new Date().getDay()+6)%7,left=budgetLeft(),t=weekSum(monday()),all=sums(eng);
   const todo=habits().filter(([id,,n])=>count(w,id)<n&&!(id==='water'?w.water?.[today]>=2000:w[id]?.[today])).map(h=>h[1]);
   const ml=num(w.water?.[today]);
@@ -224,7 +225,8 @@ else{
     path=`artifacts/life-dashboard/users/${u.uid}`;$('#login').hidden=true;$('#app').hidden=false;
     ledger.init({S:()=>S,saveS:x=>{S=x;set('habits','settings',x)},exp:()=>exp,plan,set,del,dialog,esc,ymd,money,render});
     backup.start({watch,del,dialog,esc,ymd,list:c=>getDocs(collection(db,path,c)),doc:(c,id)=>doc(db,path,c,id),batch:()=>writeBatch(db),put:(id,x)=>setDoc(doc(db,path,'import_snapshots',id),x)});
-    watch('habits',a=>S={...BASE,...a.find(x=>x.id==='settings')});
+    bingoUI.init({B:()=>bingo,save:x=>{bingo=x;set('habits','bingo',x)},logs:()=>logs,dialog,esc,ymd,money,render});
+    watch('habits',a=>{S={...BASE,...a.find(x=>x.id==='settings')};bingo=a.find(x=>x.id==='bingo')||{}});
     watch('habit_logs',a=>logs=Object.fromEntries(a.map(x=>[x.id,x])));
     watch('english_logs',a=>eng=a);
     watch('daily_expenses',a=>exp=a.filter(x=>x.date));
